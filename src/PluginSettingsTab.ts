@@ -11,7 +11,7 @@ const POSITION_OPTIONS = {
 };
 
 export class PluginSettingsTab extends PluginSettingsTabBase<PluginTypes> {
-public override display(): void {
+  public override display(): void {
     super.display();
     this.containerEl.empty();
 
@@ -22,18 +22,18 @@ public override display(): void {
 
     separatorSetting.setDesc(
       'Only applies to "Title highlighted" mode. '
-      + 'When the title is fully selected, pressing the first character of this string '
-      + 'appends it instead of replacing the title. '
-      + 'Example: a space gives "20260604 My Note", " - " gives "20260604 - My Note". '
-      + 'Leave empty to disable.'
+        + 'When the title is fully selected, pressing the first character of this string '
+        + 'appends it instead of replacing the title. '
+        + 'Example: a space gives "20260604 My Note", " - " gives "20260604 - My Note". '
+        + 'Leave empty to disable.'
     );
 
     const bodySetting = new SettingEx(this.containerEl)
       .setName('Title → body key')
       .setDesc(
         'Only applies to "Title highlighted" mode. '
-        + 'When the title is fully selected, pressing this key moves the cursor '
-        + 'directly to the body. Example: Enter. Leave empty to disable.'
+          + 'When the title is fully selected, pressing this key moves the cursor '
+          + 'directly to the body. Example: Enter. Leave empty to disable.'
       );
 
     bodySetting.addText((text) => {
@@ -76,8 +76,8 @@ public override display(): void {
       .setName('On note creation')
       .setDesc(
         'Where the cursor lands when a new note is created. '
-        + 'Override per note with cursor-position-create: <value> in frontmatter '
-        + '(or cursor-position: <value> as a fallback for both events).'
+          + 'Override per note with cursor-position-create: <value> in frontmatter '
+          + '(or cursor-position: <value> as a fallback for both events).'
       )
       .addDropdown((dropdown) => {
         dropdown.addOptions(POSITION_OPTIONS);
@@ -88,8 +88,8 @@ public override display(): void {
       .setName('On note open')
       .setDesc(
         'Where the cursor lands when an existing note is opened. '
-        + '"None" leaves the cursor wherever Obsidian puts it. '
-        + 'Override per note with cursor-position-open: <value> in frontmatter.'
+          + '"None" leaves the cursor wherever Obsidian puts it. '
+          + 'Override per note with cursor-position-open: <value> in frontmatter.'
       )
       .addDropdown((dropdown) => {
         dropdown.addOptions({ none: 'None (don\'t move cursor)', ...POSITION_OPTIONS });
@@ -100,7 +100,7 @@ public override display(): void {
       .setName('Excluded folders')
       .setDesc(
         'Notes inside these folders will never have their cursor moved. '
-        + 'One folder path per line. Example: Templates'
+          + 'One folder path per line. Example: Templates'
       )
       .addMultipleText((multipleText) => {
         multipleText.setPlaceholder('Templates');

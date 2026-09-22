@@ -1,8 +1,25 @@
-import type { App, MarkdownFileInfo, TFile } from 'obsidian';
-import { MarkdownView, Platform } from 'obsidian';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  App,
+  MarkdownFileInfo,
+  TFile
+} from 'obsidian';
+import {
+  MarkdownView,
+  Platform
+} from 'obsidian';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest';
 
-import type { CursorPosition, CursorPositionOrNone } from './PluginSettings.ts';
+import type {
+  CursorPosition,
+  CursorPositionOrNone
+} from './PluginSettings.ts';
 
 import { Plugin } from './Plugin.ts';
 import { PluginSettings } from './PluginSettings.ts';
@@ -20,7 +37,7 @@ function makeEditor(lines: string[]) {
     focus: vi.fn(),
     getLine: vi.fn((n: number) => lines[n] ?? ''),
     lineCount: vi.fn(() => lines.length),
-    setCursor: vi.fn(),
+    setCursor: vi.fn()
   };
 }
 
@@ -32,7 +49,10 @@ function makeEditorInfo(lines: string[], path = 'test.md') {
   vi.spyOn(titleEl, 'focus');
   const containerEl = { querySelector: vi.fn().mockReturnValue(titleEl) };
   const view = Object.assign(Object.create(MarkdownView.prototype), {
-    containerEl, editor, file: { path } as TFile, leaf,
+    containerEl,
+    editor,
+    file: { path } as TFile,
+    leaf
   });
   (view as any)._titleEl = titleEl;
   return view as any;
@@ -41,7 +61,7 @@ function makeEditorInfo(lines: string[], path = 'test.md') {
 function makePlugin(
   onCreate: CursorPosition = 'body',
   onOpen: CursorPositionOrNone = 'none',
-  excludedFolders: string[] = [],
+  excludedFolders: string[] = []
 ) {
   const settings = new PluginSettings();
   settings.onCreate = onCreate;
@@ -54,11 +74,13 @@ function makePlugin(
     app: {
       vault: { on: vi.fn().mockReturnValue({ id: 1 }) },
       workspace: {
-        get activeEditor() { return activeEditor.value; },
+        get activeEditor() {
+          return activeEditor.value;
+        },
         getActiveViewOfType: vi.fn().mockReturnValue(null),
-        on: vi.fn().mockReturnValue({ id: 2 }),
+        on: vi.fn().mockReturnValue({ id: 2 })
       },
-      _activeEditorRef: activeEditor,
+      _activeEditorRef: activeEditor
     } as unknown as App,
     handleFileOpen: Plugin.prototype.handleFileOpen,
     log: Plugin.prototype.log,
@@ -73,7 +95,7 @@ function makePlugin(
     isNewlyCreated: Plugin.prototype.isNewlyCreated,
     isExcluded: Plugin.prototype.isExcluded,
     templaterWillProcess: vi.fn().mockReturnValue(false),
-    settings,
+    settings
   } as any;
 }
 
@@ -121,8 +143,12 @@ describe('isExcluded', () => {
 // ---------------------------------------------------------------------------
 
 describe('handleFileOpen', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { Platform.isMobile = false; });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    Platform.isMobile = false;
+  });
 
   it('does nothing for null', () => {
     expect(() => makePlugin().handleFileOpen(null)).not.toThrow();
@@ -173,7 +199,9 @@ describe('handleFileOpen', () => {
 // ---------------------------------------------------------------------------
 
 describe('watchAndRedirect', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
 
   it('does nothing for title mode (Obsidian default is correct)', () => {
     const plugin = makePlugin();
@@ -204,7 +232,9 @@ describe('watchAndRedirect', () => {
 });
 
 describe('retryCursor', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
 
   it('watches for the full window regardless of focus state', () => {
     const plugin = makePlugin();
@@ -225,7 +255,7 @@ describe('retryCursor', () => {
     // Make the title appear focused
     plugin.app.workspace.getActiveViewOfType.mockReturnValue({
       ...editor,
-      containerEl: { querySelector: () => document.activeElement },
+      containerEl: { querySelector: () => document.activeElement }
     });
 
     const spy = vi.spyOn(plugin, 'setCursorPosition');
@@ -270,7 +300,9 @@ describe('retryCursor', () => {
 // ---------------------------------------------------------------------------
 
 describe('Templater', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
 
   it('defers and falls back to onCreate setting when no frontmatter override', () => {
     const plugin = makePlugin('body');
@@ -426,18 +458,22 @@ describe('templaterWillProcess', () => {
   });
 
   it('returns true when file is pending', () => {
-    const p = withTemplater({ 'templater-obsidian': {
-      templater: { files_with_pending_templates: new Set(['test.md']) },
-      settings: { trigger_on_file_creation: false },
-    }});
+    const p = withTemplater({
+      'templater-obsidian': {
+        templater: { files_with_pending_templates: new Set(['test.md']) },
+        settings: { trigger_on_file_creation: false }
+      }
+    });
     expect(p.templaterWillProcess(makeFile('test.md'))).toBe(true);
   });
 
   it('returns true when trigger_on_file_creation enabled', () => {
-    const p = withTemplater({ 'templater-obsidian': {
-      templater: { files_with_pending_templates: new Set() },
-      settings: { trigger_on_file_creation: true },
-    }});
+    const p = withTemplater({
+      'templater-obsidian': {
+        templater: { files_with_pending_templates: new Set() },
+        settings: { trigger_on_file_creation: true }
+      }
+    });
     expect(p.templaterWillProcess(makeFile())).toBe(true);
   });
 });

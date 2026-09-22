@@ -1,14 +1,17 @@
 import type {
-  MarkdownFileInfo, TFile
+  MarkdownFileInfo,
+  TFile
 } from 'obsidian';
 
 import {
- MarkdownView, Platform
+  MarkdownView,
+  Platform
 } from 'obsidian';
 import { PluginBase } from 'obsidian-dev-utils/obsidian/plugin/plugin-base';
 
 import type {
-  CursorPosition, CursorPositionOrNone
+  CursorPosition,
+  CursorPositionOrNone
 } from './PluginSettings.ts';
 import type { PluginTypes } from './PluginTypes.ts';
 
@@ -29,7 +32,11 @@ const FRONTMATTER_MIN_LINES = 2;
 const titleKeydownCleanups = new WeakMap<HTMLElement, () => void>();
 
 const VALID_FRONTMATTER_VALUES: readonly CursorPositionOrNone[] = [
-  'body', 'end', 'none', 'title', 'title-highlighted'
+  'body',
+  'end',
+  'none',
+  'title',
+  'title-highlighted'
 ];
 
 interface EditorPosition {
@@ -264,115 +271,115 @@ export class Plugin extends PluginBase<PluginTypes> {
 
     try {
       if (position === 'title' || position === 'title-highlighted') {
-      const view = editorInfo instanceof MarkdownView
-        ? editorInfo
-        : this.app.workspace.getActiveViewOfType(MarkdownView);
+        const view = editorInfo instanceof MarkdownView
+          ? editorInfo
+          : this.app.workspace.getActiveViewOfType(MarkdownView);
 
-      if (view) {
-        view.leaf.setEphemeralState({ rename: position === 'title-highlighted' ? 'all' : 'end' });
-        const titleEl = view.containerEl.querySelector<HTMLElement>('.inline-title');
-        if (!titleEl) {
-          ed.focus();
-          ed.setCursor(this.getBodyStart(editorInfo));
-          return;
-        }
-        titleEl.focus();
-        if (position === 'title-highlighted') {
-          const sel = window.getSelection();
-          if (sel) {
-            const range = document.createRange();
-            range.selectNodeContents(titleEl);
-            sel.removeAllRanges();
-            sel.addRange(range);
+        if (view) {
+          view.leaf.setEphemeralState({ rename: position === 'title-highlighted' ? 'all' : 'end' });
+          const titleEl = view.containerEl.querySelector<HTMLElement>('.inline-title');
+          if (!titleEl) {
+            ed.focus();
+            ed.setCursor(this.getBodyStart(editorInfo));
+            return;
           }
+          titleEl.focus();
+          if (position === 'title-highlighted') {
+            const sel = window.getSelection();
+            if (sel) {
+              const range = document.createRange();
+              range.selectNodeContents(titleEl);
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
 
-          // If a separator is configured, intercept the first keypress: if it
-          // Matches the separator's leading character, append the full separator
-          // To the title instead of replacing the selected text.
-          const separator = this.settings.titleSeparator;
-          const bodyKey = this.settings.titleBodyKey;
+            // If a separator is configured, intercept the first keypress: if it
+            // Matches the separator's leading character, append the full separator
+            // To the title instead of replacing the selected text.
+            const separator = this.settings.titleSeparator;
+            const bodyKey = this.settings.titleBodyKey;
 
-          if (separator || bodyKey) {
-            // Remove any listener from a previous retry to avoid stacking duplicates.
-            titleKeydownCleanups.get(titleEl)?.();
+            if (separator || bodyKey) {
+              // Remove any listener from a previous retry to avoid stacking duplicates.
+              titleKeydownCleanups.get(titleEl)?.();
 
-            const cleanup = () => {
-              titleEl.removeEventListener('keydown', onKeyDown);
-              titleEl.removeEventListener('beforeinput', onBeforeInput);
-              titleKeydownCleanups.delete(titleEl);
-            };
+              const cleanup = () => {
+                titleEl.removeEventListener('keydown', onKeyDown);
+                titleEl.removeEventListener('beforeinput', onBeforeInput);
+                titleKeydownCleanups.delete(titleEl);
+              };
 
-            // keydown handles non-printable bodyKeys (e.g. Enter) and aborts
-            // on non-matching printable keys. It does NOT handle single-char
-            // bodyKey/separator — iOS ignores e.preventDefault() in keydown
-            // for printable characters in contenteditable; beforeinput is used
-            // instead for those cases.
-            const onKeyDown = (e: KeyboardEvent) => {
-              if (e.key === 'Unidentified' || e.key === 'Process') return;
+              // keydown handles non-printable bodyKeys (e.g. Enter) and aborts
+              // on non-matching printable keys. It does NOT handle single-char
+              // bodyKey/separator — iOS ignores e.preventDefault() in keydown
+              // for printable characters in contenteditable; beforeinput is used
+              // instead for those cases.
+              const onKeyDown = (e: KeyboardEvent) => {
+                if (e.key === 'Unidentified' || e.key === 'Process') return;
 
-              if (e.key.length === 1) {
-                // Single-char key: beforeinput will handle separator/bodyKey.
-                // If it's neither, the user started typing — stop intercepting.
-                if ((!separator || e.key !== separator[0]) && (!bodyKey || e.key !== bodyKey)) {
+                if (e.key.length === 1) {
+                  // Single-char key: beforeinput will handle separator/bodyKey.
+                  // If it's neither, the user started typing — stop intercepting.
+                  if ((!separator || e.key !== separator[0]) && (!bodyKey || e.key !== bodyKey)) {
+                    cleanup();
+                  }
+                  return;
+                }
+
+                // Multi-char key (Enter, Tab, …) — handle here.
+                if (bodyKey && e.key === bodyKey) {
+                  e.preventDefault();
+                  ed.focus();
+                  ed.setCursor(this.getBodyStart(editorInfo));
                   cleanup();
                 }
-                return;
-              }
+              };
 
-              // Multi-char key (Enter, Tab, …) — handle here.
-              if (bodyKey && e.key === bodyKey) {
-                e.preventDefault();
-                ed.focus();
-                ed.setCursor(this.getBodyStart(editorInfo));
+              // beforeinput fires just before text insertion and e.preventDefault()
+              // is reliably honored on iOS for printable characters.
+              const onBeforeInput = (e: InputEvent) => {
+                if (e.inputType !== 'insertText' || !e.data) return;
+
+                if (separator.length > 0 && e.data === separator[0]) {
+                  e.preventDefault();
+                  window.getSelection()?.collapseToEnd();
+                  // eslint-disable-next-line @typescript-eslint/no-deprecated -- execCommand is the most reliable way to insert text into a contenteditable
+                  document.execCommand('insertText', false, separator);
+                  cleanup();
+                  return;
+                }
+
+                if (bodyKey && e.data === bodyKey) {
+                  e.preventDefault();
+                  ed.focus();
+                  ed.setCursor(this.getBodyStart(editorInfo));
+                  cleanup();
+                  return;
+                }
+
+                // User typed something else — stop intercepting.
                 cleanup();
-              }
-            };
+              };
 
-            // beforeinput fires just before text insertion and e.preventDefault()
-            // is reliably honored on iOS for printable characters.
-            const onBeforeInput = (e: InputEvent) => {
-              if (e.inputType !== 'insertText' || !e.data) return;
-
-              if (separator.length > 0 && e.data === separator[0]) {
-                e.preventDefault();
-                window.getSelection()?.collapseToEnd();
-                // eslint-disable-next-line @typescript-eslint/no-deprecated -- execCommand is the most reliable way to insert text into a contenteditable
-                document.execCommand('insertText', false, separator);
-                cleanup();
-                return;
-              }
-
-              if (bodyKey && e.data === bodyKey) {
-                e.preventDefault();
-                ed.focus();
-                ed.setCursor(this.getBodyStart(editorInfo));
-                cleanup();
-                return;
-              }
-
-              // User typed something else — stop intercepting.
-              cleanup();
-            };
-
-            titleEl.addEventListener('keydown', onKeyDown);
-            titleEl.addEventListener('beforeinput', onBeforeInput);
-            titleKeydownCleanups.set(titleEl, cleanup);
+              titleEl.addEventListener('keydown', onKeyDown);
+              titleEl.addEventListener('beforeinput', onBeforeInput);
+              titleKeydownCleanups.set(titleEl, cleanup);
+            }
           }
         }
+        return;
       }
-      return;
-    }
 
-    if (position === 'body') {
+      if (position === 'body') {
+        ed.focus();
+        ed.setCursor(this.getBodyStart(editorInfo));
+        return;
+      }
+
+      // Position === 'end'
+      const lastLine = Math.max(0, ed.lineCount() - 1);
       ed.focus();
-      ed.setCursor(this.getBodyStart(editorInfo));
-      return;
-    }
-
-    // Position === 'end'
-    const lastLine = Math.max(0, ed.lineCount() - 1);
-    ed.focus();
-    ed.setCursor({ ch: ed.getLine(lastLine).length, line: lastLine });
+      ed.setCursor({ ch: ed.getLine(lastLine).length, line: lastLine });
     } catch (err) {
       if (err instanceof RangeError) {
         this.log('setCursorPosition: RangeError suppressed (doc not ready)', { err, position });
