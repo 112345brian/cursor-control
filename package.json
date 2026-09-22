@@ -16,6 +16,7 @@
     "format:check": "jiti scripts/format-check.ts",
     "lint": "jiti scripts/lint.ts",
     "lint:fix": "jiti scripts/lint-fix.ts",
+    "lint:md": "npx markdownlint-cli2 README.md",
     "prepare": "jiti scripts/prepare.ts",
     "spellcheck": "jiti scripts/spellcheck.ts",
     "test": "vitest run",
