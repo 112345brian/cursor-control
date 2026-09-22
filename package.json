@@ -1,6 +1,6 @@
 {
   "name": "cursor-control",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "Control where the cursor lands when creating or opening notes.",
   "keywords": [],
   "license": "GPL-3.0-only",
