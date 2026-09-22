@@ -283,12 +283,14 @@ export class Plugin extends PluginBase<PluginTypes> {
             ed.setCursor(this.getBodyStart(editorInfo));
             return;
           }
-          titleEl.focus();
+          const editor = ed;
+          const titleElement = titleEl;
+          titleElement.focus();
           if (position === 'title-highlighted') {
             const sel = window.getSelection();
             if (sel) {
               const range = document.createRange();
-              range.selectNodeContents(titleEl);
+              range.selectNodeContents(titleElement);
               sel.removeAllRanges();
               sel.addRange(range);
             }
@@ -301,13 +303,13 @@ export class Plugin extends PluginBase<PluginTypes> {
 
             if (separator || bodyKey) {
               // Remove any listener from a previous retry to avoid stacking duplicates.
-              titleKeydownCleanups.get(titleEl)?.();
+              titleKeydownCleanups.get(titleElement)?.();
               const getBodyStart = this.getBodyStart.bind(this);
 
               function cleanup(): void {
-                titleEl.removeEventListener('keydown', onKeyDown);
-                titleEl.removeEventListener('beforeinput', onBeforeInput);
-                titleKeydownCleanups.delete(titleEl);
+                titleElement.removeEventListener('keydown', onKeyDown);
+                titleElement.removeEventListener('beforeinput', onBeforeInput);
+                titleKeydownCleanups.delete(titleElement);
               }
 
               // Keydown handles non-printable bodyKeys (e.g. Enter) and aborts
@@ -332,8 +334,8 @@ export class Plugin extends PluginBase<PluginTypes> {
                 // Multi-char key (Enter, Tab, …) — handle here.
                 if (bodyKey && e.key === bodyKey) {
                   e.preventDefault();
-                  ed.focus();
-                  ed.setCursor(getBodyStart(editorInfo));
+                  editor.focus();
+                  editor.setCursor(getBodyStart(editorInfo));
                   cleanup();
                 }
               }
@@ -356,8 +358,8 @@ export class Plugin extends PluginBase<PluginTypes> {
 
                 if (bodyKey && e.data === bodyKey) {
                   e.preventDefault();
-                  ed.focus();
-                  ed.setCursor(getBodyStart(editorInfo));
+                  editor.focus();
+                  editor.setCursor(getBodyStart(editorInfo));
                   cleanup();
                   return;
                 }
@@ -366,9 +368,9 @@ export class Plugin extends PluginBase<PluginTypes> {
                 cleanup();
               }
 
-              titleEl.addEventListener('keydown', onKeyDown);
-              titleEl.addEventListener('beforeinput', onBeforeInput);
-              titleKeydownCleanups.set(titleEl, cleanup);
+              titleElement.addEventListener('keydown', onKeyDown);
+              titleElement.addEventListener('beforeinput', onBeforeInput);
+              titleKeydownCleanups.set(titleElement, cleanup);
             }
           }
         }
