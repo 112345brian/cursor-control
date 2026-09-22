@@ -88,6 +88,7 @@ function makePlugin(
     retryCursor: Plugin.prototype.retryCursor,
     getFrontmatterOverride: Plugin.prototype.getFrontmatterOverride,
     readFrontmatterKey: Plugin.prototype.readFrontmatterKey,
+    retryAborted: new Set<string>(),
     resolvePositionForNew: Plugin.prototype.resolvePositionForNew,
     resolvePositionForOpen: Plugin.prototype.resolvePositionForOpen,
     getBodyStart: Plugin.prototype.getBodyStart,

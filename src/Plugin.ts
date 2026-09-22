@@ -240,7 +240,7 @@ export class Plugin extends PluginBase<PluginTypes> {
       const titleHasFocus = document.activeElement === titleEl;
 
       // If title-highlighted was successfully applied and the user has since
-      // collapsed or changed the selection, they're actively editing — stop.
+      // Collapsed or changed the selection, they're actively editing — stop.
       if (position === 'title-highlighted' && titleHasFocus && titleEl) {
         const sel = window.getSelection();
         const stillFullySelected = sel !== null && !sel.isCollapsed && sel.toString() === titleEl.textContent;
@@ -302,25 +302,28 @@ export class Plugin extends PluginBase<PluginTypes> {
             if (separator || bodyKey) {
               // Remove any listener from a previous retry to avoid stacking duplicates.
               titleKeydownCleanups.get(titleEl)?.();
+              const getBodyStart = this.getBodyStart.bind(this);
 
-              const cleanup = () => {
+              function cleanup(): void {
                 titleEl.removeEventListener('keydown', onKeyDown);
                 titleEl.removeEventListener('beforeinput', onBeforeInput);
                 titleKeydownCleanups.delete(titleEl);
-              };
+              }
 
-              // keydown handles non-printable bodyKeys (e.g. Enter) and aborts
-              // on non-matching printable keys. It does NOT handle single-char
-              // bodyKey/separator — iOS ignores e.preventDefault() in keydown
-              // for printable characters in contenteditable; beforeinput is used
-              // instead for those cases.
-              const onKeyDown = (e: KeyboardEvent) => {
-                if (e.key === 'Unidentified' || e.key === 'Process') return;
+              // Keydown handles non-printable bodyKeys (e.g. Enter) and aborts
+              // It aborts on non-matching printable keys.
+              // A single-character bodyKey/separator value uses beforeinput.
+              // On iOS, keydown ignores e.preventDefault() for printable characters.
+              // Beforeinput handles those cases instead.
+              function onKeyDown(e: KeyboardEvent): void {
+                if (e.key === 'Unidentified' || e.key === 'Process') {
+                  return;
+                }
 
                 if (e.key.length === 1) {
                   // Single-char key: beforeinput will handle separator/bodyKey.
                   // If it's neither, the user started typing — stop intercepting.
-                  if ((!separator || e.key !== separator[0]) && (!bodyKey || e.key !== bodyKey)) {
+                  if (e.key !== separator[0] && (!bodyKey || e.key !== bodyKey)) {
                     cleanup();
                   }
                   return;
@@ -330,15 +333,17 @@ export class Plugin extends PluginBase<PluginTypes> {
                 if (bodyKey && e.key === bodyKey) {
                   e.preventDefault();
                   ed.focus();
-                  ed.setCursor(this.getBodyStart(editorInfo));
+                  ed.setCursor(getBodyStart(editorInfo));
                   cleanup();
                 }
-              };
+              }
 
-              // beforeinput fires just before text insertion and e.preventDefault()
-              // is reliably honored on iOS for printable characters.
-              const onBeforeInput = (e: InputEvent) => {
-                if (e.inputType !== 'insertText' || !e.data) return;
+              // Beforeinput fires just before text insertion and e.preventDefault()
+              // It is reliably honored on iOS for printable characters.
+              function onBeforeInput(e: InputEvent): void {
+                if (e.inputType !== 'insertText' || !e.data) {
+                  return;
+                }
 
                 if (separator.length > 0 && e.data === separator[0]) {
                   e.preventDefault();
@@ -352,14 +357,14 @@ export class Plugin extends PluginBase<PluginTypes> {
                 if (bodyKey && e.data === bodyKey) {
                   e.preventDefault();
                   ed.focus();
-                  ed.setCursor(this.getBodyStart(editorInfo));
+                  ed.setCursor(getBodyStart(editorInfo));
                   cleanup();
                   return;
                 }
 
                 // User typed something else — stop intercepting.
                 cleanup();
-              };
+              }
 
               titleEl.addEventListener('keydown', onKeyDown);
               titleEl.addEventListener('beforeinput', onBeforeInput);
