@@ -1,6 +1,6 @@
 {
   "name": "cursor-control",
-  "version": "0.3.0",
+  "version": "1.0.10",
   "description": "Control where the cursor lands when creating or opening notes.",
   "keywords": [],
   "license": "GPL-3.0-only",
@@ -32,7 +32,7 @@
     "@vitest/coverage-v8": "^4.1.8",
     "jiti": "latest",
     "jsdom": "^29.1.1",
-    "obsidian": "latest",
+    "obsidian": "^1.13.1",
     "obsidian-dev-utils": "^55.0.0",
     "obsidian-typings": "obsidian-public-latest",
     "vitest": "^4.1.8"
