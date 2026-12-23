@@ -1,4 +1,4 @@
-// Stub for the obsidian-dev-utils plugin base, which needs a running app.
+// Stub for the obsidian-lib plugin base, which needs a running app.
 import { Plugin } from './obsidian.ts';
 
 export class PluginBase extends Plugin {
@@ -24,4 +24,9 @@ export class PluginBase extends Plugin {
 
 export class PluginSettingsTabBase {
   public constructor(_params: unknown) {}
+}
+
+export class PluginSettingsTabComponent {
+  public constructor(_params: unknown) {}
+  public load(): void {}
 }

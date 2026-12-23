@@ -4,8 +4,8 @@ import type {
   SettingDefinitionItem
 } from 'obsidian';
 
-import { invokeAsyncSafely } from 'obsidian-dev-utils/async';
-import { PluginSettingsTabBase } from 'obsidian-dev-utils/obsidian/plugin/plugin-settings-tab';
+import { PluginSettingsTabBase } from '@mnaoumov/obsidian-lib/plugin/plugin-settings-tab';
+import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 
 import type { PluginSettings } from './PluginSettings.ts';
 import type { PluginSettingsComponent } from './PluginSettingsComponent.ts';

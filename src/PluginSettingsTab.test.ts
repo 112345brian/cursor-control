@@ -1,9 +1,11 @@
+import { LocalSettingsRecoveryStore } from '@mnaoumov/obsidian-lib/settings-recovery';
 import { Notice } from 'obsidian';
 import {
   beforeEach,
   describe,
   expect,
-  it
+  it,
+  vi
 } from 'vitest';
 
 import type { Plugin } from './Plugin.ts';
@@ -11,19 +13,30 @@ import type { Plugin } from './Plugin.ts';
 import { PluginSettingsComponent } from './PluginSettingsComponent.ts';
 import { PluginSettingsTab } from './PluginSettingsTab.ts';
 
+// The library keeps a copy of data.json in IndexedDB before changing its shape.
+const keepCopy = vi.spyOn(LocalSettingsRecoveryStore.prototype, 'keep').mockResolvedValue({ id: '1', keptAt: 0, path: '', rawText: '', reason: 'lossy-rewrite' } as Awaited<ReturnType<LocalSettingsRecoveryStore['keep']>>);
+
 function copy(value: unknown): unknown {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
 
 /**
- * The real dev-utils settings component over an in-memory data.json. As in
+ * The real library settings component over an in-memory data.json. As in
  * Obsidian, `disk.data` is `null` when there is no file and `undefined` when the
  * file is there but cannot be parsed.
  */
-async function loadSettings(initial: unknown, exists = initial !== null) {
+async function loadSettings(initial: unknown, exists = initial !== null, rawText?: string) {
   const disk = { data: initial, exists, writes: 0 };
   const fake = {
-    app: { vault: { adapter: { exists: (): Promise<boolean> => Promise.resolve(disk.exists) } } },
+    app: {
+      vault: {
+        adapter: {
+          exists: (): Promise<boolean> => Promise.resolve(disk.exists),
+          read: (): Promise<string> => rawText === undefined ? Promise.reject(new Error('unreadable')) : Promise.resolve(rawText),
+          stat: (): Promise<null> => Promise.resolve(null)
+        }
+      }
+    },
     loadData: (): Promise<unknown> => Promise.resolve(copy(disk.data)),
     manifest: { dir: '.obsidian/plugins/cursor-control', id: 'cursor-control' },
     on: (): unknown => ({ asyncEventSource: { offref: (): void => {} } }),
@@ -74,6 +87,7 @@ describe('stored settings', () => {
     const { disk, tab } = await loadSettings({ cursorPosition: 'end' });
     expect(tab.getControlValue('onCreate')).toBe('end');
     expect(stored(disk)?.['onCreate']).toBe('end');
+    expect(keepCopy).toHaveBeenCalledWith(expect.objectContaining({ rawText: expect.stringContaining('cursorPosition') as string }));
   });
 
   it('writes nothing on a load with no data.json', async () => {
@@ -127,6 +141,19 @@ describe.each([
     expect(tab.getControlValue('onCreate')).toBe('body');
     await tab.setControlValue('onOpen', 'end');
     expect(stored(disk)).toMatchObject({ onCreate: 'body', onOpen: 'end' });
+  });
+});
+
+describe('a data.json that the library also fails to parse', () => {
+  it('is kept as a recovery copy, left alone, and reported once', async () => {
+    Notice.messages.length = 0;
+    keepCopy.mockClear();
+    const { component, disk, tab } = await loadSettings(undefined, true, '{ "onCreate": "en');
+    await component.onExternalSettingsChange();
+    await tab.setControlValue('onCreate', 'body');
+    expect(disk.writes).toBe(0);
+    expect(keepCopy).toHaveBeenCalledWith(expect.objectContaining({ rawText: '{ "onCreate": "en' }));
+    expect(Notice.messages).toHaveLength(1);
   });
 });
 

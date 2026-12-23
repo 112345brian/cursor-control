@@ -4,13 +4,13 @@ import type {
 } from 'obsidian';
 import type { ReadonlyDeep } from 'type-fest';
 
+import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
+import { PluginBase } from '@mnaoumov/obsidian-lib/plugin/plugin';
 import {
   MarkdownView,
   normalizePath,
   Platform
 } from 'obsidian';
-import { PluginSettingsTabComponent } from 'obsidian-dev-utils/obsidian/components/plugin-settings-tab-component';
-import { PluginBase } from 'obsidian-dev-utils/obsidian/plugin/plugin';
 
 import type {
   CursorPosition,
@@ -40,31 +40,32 @@ const VALID_FRONTMATTER_VALUES: ReadonlySet<CursorPositionOrNone> = new Set([
 ]);
 
 interface EditorPosition {
-  ch: number;
-  line: number;
+  readonly ch: number;
+  readonly line: number;
 }
 
 interface ObsidianPluginsRecord {
-  plugins?: Record<string, TemplaterPlugin>;
+  readonly plugins?: Record<string, TemplaterPlugin>;
 }
 
-// Internal Obsidian plugin shape we need to inspect for Templater detection.
+// Internal Obsidian plugin shape we need to inspect for `Templater` detection.
 interface TemplaterPlugin {
-  settings?: TemplaterPluginSettings;
-  templater?: TemplaterPluginCore;
+  readonly settings?: TemplaterPluginSettings;
+  readonly templater?: TemplaterPluginCore;
 }
 
 interface TemplaterPluginCore {
-  files_with_pending_templates?: Set<string>;
+  readonly files_with_pending_templates?: Set<string>;
 }
 
 interface TemplaterPluginSettings {
-  trigger_on_file_creation?: boolean;
+  readonly trigger_on_file_creation?: boolean;
 }
 
 /** `Document.execCommand` without its deprecation marker. */
 interface TextCommandDocument {
-  execCommand: (commandId: string, showUI: boolean, value: string) => boolean;
+  // eslint-disable-next-line obsidian-dev-toolkit/no-local-obsidian-internals -- Local on purpose: no type shared with obsidian-typings carries it without the deprecation marker.
+  readonly execCommand: (commandId: string, showUI: boolean, value: string) => boolean;
 }
 
 export class Plugin extends PluginBase {
@@ -130,7 +131,7 @@ export class Plugin extends PluginBase {
     const activeEditor = this.app.workspace.activeEditor;
     this.log('file-open', { activeEditor: activeEditor?.file?.path ?? null, ctime: file.stat.ctime, isNew, now: Date.now(), path: file.path });
 
-    // Templater writes template content after its own 300 ms delay.
+    // `Templater` writes template content after its own 300 ms delay.
     // Defer past that so we read the final frontmatter and only apply
     // If the template explicitly declares a cursor-position key.
     if (isNew && this.templaterWillProcess(file)) {
@@ -193,6 +194,7 @@ export class Plugin extends PluginBase {
 
   public log(...args: unknown[]): void {
     if (this.cursorSettings.debugMode) {
+      // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- One console for all debug output, whichever window has focus.
       window.console.debug('[CursorControl]', ...args);
     }
   }
@@ -429,8 +431,8 @@ export class Plugin extends PluginBase {
   }
 
   public templaterWillProcess(file: TFile): boolean {
-    // eslint-disable-next-line no-restricted-syntax -- Local view of an internal Obsidian property.
-    type AppWithPlugins = { plugins?: ObsidianPluginsRecord } & typeof this.app;
+    // eslint-disable-next-line no-restricted-syntax, obsidian-dev-toolkit/no-local-obsidian-internals -- Local view of an internal Obsidian property.
+    type AppWithPlugins = { readonly plugins?: ObsidianPluginsRecord } & typeof this.app;
     const obsidianApp = this.app as AppWithPlugins;
     const plugin = obsidianApp.plugins?.plugins?.['templater-obsidian'];
     if (!plugin) {
@@ -478,10 +480,19 @@ export class Plugin extends PluginBase {
   protected override async onloadImpl(): Promise<void> {
     await super.onloadImpl();
     this.settingsComponent = this.addChild(new PluginSettingsComponent(this));
+    // Replaces the library's own empty one, which would read data.json too.
+    this.pluginSettingsComponent = this.settingsComponent;
     // The handlers below read the settings, so wait for data.json. This rejects
     // on an unreadable file, where `whenLoadedFromFile` would never settle.
     await this.settingsComponent.loadWithPromises();
-    this.addChild(new PluginSettingsTabComponent({ plugin: this, pluginSettingsTab: new PluginSettingsTab(this, this.settingsComponent) }));
+    this.addChild(
+      new PluginSettingsTabComponent({
+        plugin: this,
+        pluginSettingsTab: new PluginSettingsTab(this, this.settingsComponent),
+        // The library's update notice and its settings section.
+        shouldShowChangelogNotice: false
+      })
+    );
     this.register(() => {
       this.isStopped = true;
       this.clearTitleListeners();
