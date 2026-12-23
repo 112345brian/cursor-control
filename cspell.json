@@ -6,9 +6,12 @@
     "tsconfig.tsbuildinfo"
   ],
   "words": [
+    "beforeinput",
     "bripow",
     "contenteditable",
     "frontmatter",
+    "obsidianmd",
+    "popout",
     "Templater",
     "templater",
     "unrecognised"

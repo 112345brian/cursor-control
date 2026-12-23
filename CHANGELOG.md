@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 1.1.0
+
+- Fix: the separator and title-to-body keys no longer stay active on the next note, or after the plugin is disabled.
+- Fix: typing in one note's title no longer cancels cursor placement for a later note at the same path.
+- Fix: title modes work in pop-out windows.
+- Fix: excluded folders written with leading or doubled slashes now match.
+- Settings are searchable in Obsidian's settings; requires Obsidian 1.13.0.
+
 ## 1.0.11
 
 - fix: satisfy strict cursor handler checks

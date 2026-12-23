@@ -10,7 +10,12 @@ export class Plugin {
   public registerEvent(_ref: unknown): void {}
   public addSettingTab(_tab: unknown): void {}
 }
-export class PluginSettingTab {}
+export class PluginSettingTab {
+  public containerEl = document.createElement('div');
+  public constructor(public app?: unknown, _plugin?: unknown) {}
+  public hide(): void {}
+  public update(): void {}
+}
 export class Setting {}
 export class Notice {
   constructor(_msg: string) {}
@@ -35,3 +40,20 @@ export interface MarkdownFileInfo {
   } | null;
   file: { path: string } | null;
 }
+
+export function debounce(callback: () => unknown): { cancel: () => void; (): void } {
+  return Object.assign(() => {
+    callback();
+  }, { cancel: (): void => {} });
+}
+
+export function normalizePath(path: string): string {
+  return path.replace(/[\\/]+/g, '/').replace(/^\/+|\/+$/g, '').replace(/\u00A0/g, ' ').normalize('NFC') || '/';
+}
+
+// Obsidian's additions to DOM elements that the code under test reaches.
+Object.assign(HTMLElement.prototype, {
+  addClass(this: HTMLElement, ...classes: string[]): void {
+    this.classList.add(...classes);
+  }
+});

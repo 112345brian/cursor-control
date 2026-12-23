@@ -11,13 +11,6 @@ const pluginConfigs = [
     rules: {
       'import-x/no-nodejs-modules': 'off'
     }
-  },
-  {
-    // Obsidian-dev-utils@55 still uses display() — suppress until the framework migrates
-    files: ['src/PluginSettingsTab.ts'],
-    rules: {
-      '@typescript-eslint/no-deprecated': 'off'
-    }
   }
 ];
 

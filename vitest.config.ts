@@ -6,12 +6,8 @@ export default defineConfig({
     alias: {
       // Point `obsidian` and `obsidian-dev-utils` imports to our stubs so
       // Tests run in Node without the Obsidian desktop runtime.
-      'obsidian': resolve(__dirname, 'src/__mocks__/obsidian.ts'),
-      'obsidian-dev-utils/obsidian/plugin/plugin-base': resolve(__dirname, 'src/__mocks__/obsidian-dev-utils.ts'),
-      'obsidian-dev-utils/obsidian/plugin/plugin-settings-manager-base': resolve(__dirname, 'src/__mocks__/obsidian-dev-utils.ts'),
-      'obsidian-dev-utils/obsidian/plugin/plugin-settings-tab-base': resolve(__dirname, 'src/__mocks__/obsidian-dev-utils.ts'),
-      'obsidian-dev-utils/obsidian/plugin/plugin-types-base': resolve(__dirname, 'src/__mocks__/obsidian-dev-utils.ts'),
-      'obsidian-dev-utils/obsidian/setting-ex': resolve(__dirname, 'src/__mocks__/obsidian-dev-utils.ts')
+      'obsidian': resolve(import.meta.dirname, 'src/__mocks__/obsidian.ts'),
+      'obsidian-dev-utils/obsidian/plugin/plugin-base': resolve(import.meta.dirname, 'src/__mocks__/obsidian-dev-utils.ts')
     }
   },
   test: {
@@ -22,6 +18,10 @@ export default defineConfig({
     },
     environment: 'jsdom',
     globals: true,
-    include: ['src/**/*.test.ts']
+    include: ['src/**/*.test.ts'],
+    server: {
+      // Inlined so that its `obsidian` imports resolve to the stub too.
+      deps: { inline: ['obsidian-dev-utils'] }
+    }
   }
 });

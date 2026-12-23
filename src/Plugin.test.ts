@@ -82,6 +82,7 @@ function makePlugin(
       },
       _activeEditorRef: activeEditor
     } as unknown as App,
+    clearTitleListeners: Plugin.prototype.clearTitleListeners,
     handleFileOpen: Plugin.prototype.handleFileOpen,
     log: Plugin.prototype.log,
     watchAndRedirect: Plugin.prototype.watchAndRedirect,

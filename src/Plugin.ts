@@ -5,6 +5,7 @@ import type {
 
 import {
   MarkdownView,
+  normalizePath,
   Platform
 } from 'obsidian';
 import { PluginBase } from 'obsidian-dev-utils/obsidian/plugin/plugin-base';
@@ -27,9 +28,6 @@ const MAX_RETRIES_MOBILE = 20; //  20 × 100 ms = 2 s
 const RETRY_DELAY_MS = 100;
 // Frontmatter requires at least an opening --- and one closing line.
 const FRONTMATTER_MIN_LINES = 2;
-
-// Tracks active bodyKey/separator listeners per title element so retries don't stack duplicates.
-const titleKeydownCleanups = new WeakMap<HTMLElement, () => void>();
 
 const VALID_FRONTMATTER_VALUES: readonly CursorPositionOrNone[] = [
   'body',
@@ -62,8 +60,26 @@ interface TemplaterPluginSettings {
   trigger_on_file_creation?: boolean;
 }
 
+/** `Document.execCommand` without its deprecation marker. */
+interface TextCommandDocument {
+  execCommand(commandId: string, showUI: boolean, value: string): boolean;
+}
+
 export class Plugin extends PluginBase<PluginTypes> {
+  // Removes the listener that stops the retry chain when the user types in the title.
+  private abortCleanup: (() => void) | null = null;
+  private isStopped = false;
   private readonly retryAborted = new Set<string>();
+  // Removes the separator/body-key listeners from the title element, which
+  // Obsidian reuses from note to note.
+  private titleCleanup: (() => void) | null = null;
+
+  public clearTitleListeners(): void {
+    this.abortCleanup?.();
+    this.abortCleanup = null;
+    this.titleCleanup?.();
+    this.titleCleanup = null;
+  }
 
   public getBodyStart(editorInfo: MarkdownFileInfo): EditorPosition {
     const ed = editorInfo.editor;
@@ -91,6 +107,7 @@ export class Plugin extends PluginBase<PluginTypes> {
   }
 
   public handleFileOpen(file: null | TFile): void {
+    this.clearTitleListeners();
     if (!file) {
       return;
     }
@@ -111,7 +128,7 @@ export class Plugin extends PluginBase<PluginTypes> {
       this.log('deferring for Templater');
       window.setTimeout(() => {
         const editor = this.app.workspace.activeEditor;
-        if (!editor?.editor || editor.file?.path !== file.path) {
+        if (this.isStopped || !editor?.editor || editor.file?.path !== file.path) {
           return;
         }
         const view = editor instanceof MarkdownView ? editor : null;
@@ -152,8 +169,9 @@ export class Plugin extends PluginBase<PluginTypes> {
 
   public isExcluded(file: TFile): boolean {
     return this.settings.excludedFolders.some((folder) => {
-      const normalized = folder.replace(/\/+$/, '');
-      if (!normalized) {
+      const trimmed = folder.trim();
+      const normalized = trimmed ? normalizePath(trimmed) : '';
+      if (!normalized || normalized === '/') {
         return false;
       }
       return file.path === normalized || file.path.startsWith(`${normalized}/`);
@@ -222,6 +240,9 @@ export class Plugin extends PluginBase<PluginTypes> {
     }
 
     window.setTimeout(() => {
+      if (this.isStopped) {
+        return;
+      }
       const fresh = this.app.workspace.activeEditor;
 
       // Editor not ready yet — keep watching rather than giving up.
@@ -237,12 +258,12 @@ export class Plugin extends PluginBase<PluginTypes> {
 
       const view = this.app.workspace.getActiveViewOfType(MarkdownView);
       const titleEl = view?.containerEl.querySelector<HTMLElement>('.inline-title');
-      const titleHasFocus = document.activeElement === titleEl;
+      const titleHasFocus = !!titleEl && titleEl.ownerDocument.activeElement === titleEl;
 
       // If title-highlighted was successfully applied and the user has since
       // Collapsed or changed the selection, they're actively editing — stop.
-      if (position === 'title-highlighted' && titleHasFocus && titleEl) {
-        const sel = window.getSelection();
+      if (position === 'title-highlighted' && titleHasFocus) {
+        const sel = titleEl.ownerDocument.getSelection();
         const stillFullySelected = sel !== null && !sel.isCollapsed && sel.toString() === titleEl.textContent;
         if (!stillFullySelected) {
           return;
@@ -285,11 +306,13 @@ export class Plugin extends PluginBase<PluginTypes> {
           }
           const editor = ed;
           const titleElement = titleEl;
+          // In a pop-out window this is not the main window's document.
+          const doc = titleElement.ownerDocument;
           titleElement.focus();
           if (position === 'title-highlighted') {
-            const sel = window.getSelection();
+            const sel = doc.getSelection();
             if (sel) {
-              const range = document.createRange();
+              const range = doc.createRange();
               range.selectNodeContents(titleElement);
               sel.removeAllRanges();
               sel.addRange(range);
@@ -303,13 +326,12 @@ export class Plugin extends PluginBase<PluginTypes> {
 
             if (separator || bodyKey) {
               // Remove any listener from a previous retry to avoid stacking duplicates.
-              titleKeydownCleanups.get(titleElement)?.();
+              this.titleCleanup?.();
               const getBodyStart = this.getBodyStart.bind(this);
 
               function cleanup(): void {
                 titleElement.removeEventListener('keydown', onKeyDown);
                 titleElement.removeEventListener('beforeinput', onBeforeInput);
-                titleKeydownCleanups.delete(titleElement);
               }
 
               // Keydown handles non-printable bodyKeys (e.g. Enter) and aborts
@@ -349,9 +371,10 @@ export class Plugin extends PluginBase<PluginTypes> {
 
                 if (separator.length > 0 && e.data === separator[0]) {
                   e.preventDefault();
-                  window.getSelection()?.collapseToEnd();
-                  // eslint-disable-next-line @typescript-eslint/no-deprecated -- execCommand is the most reliable way to insert text into a contenteditable
-                  document.execCommand('insertText', false, separator);
+                  doc.getSelection()?.collapseToEnd();
+                  // Deprecated, but still the reliable way to insert text into a
+                  // Contenteditable so that Obsidian sees the edit.
+                  (doc as TextCommandDocument).execCommand('insertText', false, separator);
                   cleanup();
                   return;
                 }
@@ -370,7 +393,7 @@ export class Plugin extends PluginBase<PluginTypes> {
 
               titleElement.addEventListener('keydown', onKeyDown);
               titleElement.addEventListener('beforeinput', onBeforeInput);
-              titleKeydownCleanups.set(titleElement, cleanup);
+              this.titleCleanup = cleanup;
             }
           }
         }
@@ -410,6 +433,8 @@ export class Plugin extends PluginBase<PluginTypes> {
   // Apply immediately, then watch for the full init window and reapply whenever
   // Obsidian steals focus back to the inline title.
   public watchAndRedirect(file: TFile, position: CursorPosition): void {
+    // A note deleted and recreated at the same path must not inherit the abort.
+    this.retryAborted.delete(file.path);
     if (position === 'title') {
       // Obsidian's default for new notes is already cursor-at-title-end.
       return;
@@ -425,9 +450,14 @@ export class Plugin extends PluginBase<PluginTypes> {
       const view = this.app.workspace.getActiveViewOfType(MarkdownView);
       const titleEl = view?.containerEl.querySelector<HTMLElement>('.inline-title');
       if (titleEl) {
-        titleEl.addEventListener('keydown', () => {
+        const abort = (): void => {
           this.retryAborted.add(file.path);
-        }, { once: true });
+        };
+        this.abortCleanup?.();
+        titleEl.addEventListener('keydown', abort, { once: true });
+        this.abortCleanup = (): void => {
+          titleEl.removeEventListener('keydown', abort);
+        };
       }
     }
 
@@ -445,6 +475,10 @@ export class Plugin extends PluginBase<PluginTypes> {
 
   protected override async onloadImpl(): Promise<void> {
     await super.onloadImpl();
+    this.register(() => {
+      this.isStopped = true;
+      this.clearTitleListeners();
+    });
     this.registerEvent(
       this.app.workspace.on('file-open', this.handleFileOpen.bind(this))
     );

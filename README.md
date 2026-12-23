@@ -24,13 +24,17 @@ Only applies to **Title highlighted** mode. Set a string (e.g. a space, ` - `, `
 
 Useful with timestamp-based note names: with separator set to ` - `, pressing Space turns `20260604` into `20260604 - ` with the cursor ready for your label.
 
+### Title → body key
+
+Only applies to **Title highlighted** mode. Pressing this key (for example `Enter`) while the title is selected moves the cursor to the body.
+
 ### Excluded folders
 
-Notes inside listed folders will never have their cursor moved.
+Notes inside listed folders (one per line) will never have their cursor moved.
 
-### Debug mode
+### Debug logging
 
-Enables `[CursorControl]` trace logs in the developer console (Cmd+Opt+I) for troubleshooting.
+There is no toggle for this. Set `"debugMode": true` in the plugin's `data.json` to get `[CursorControl]` trace logs in the developer console.
 
 ## Per-note overrides
 
