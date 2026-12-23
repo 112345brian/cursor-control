@@ -18,7 +18,10 @@ export class PluginSettingTab {
 }
 export class Setting {}
 export class Notice {
-  constructor(_msg: string) {}
+  public static messages: string[] = [];
+  public constructor(message: string) {
+    Notice.messages.push(message);
+  }
 }
 export class Component {
   public _children: Component[] = [];

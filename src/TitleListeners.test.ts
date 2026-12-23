@@ -38,7 +38,8 @@ async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
   const cleanups: (() => void)[] = [];
   const plugin = new (Plugin as unknown as new () => any)();
   Object.assign(plugin, {
-    app: { workspace: { activeEditor: view, getActiveViewOfType: () => view, on: vi.fn() } },
+    app: { vault: { adapter: { exists: () => Promise.resolve(false) } }, workspace: { activeEditor: view, getActiveViewOfType: () => view, on: vi.fn() } },
+    manifest: { dir: '' },
     register: (cleanup: () => void) => cleanups.push(cleanup),
     registerEvent: vi.fn()
   });
