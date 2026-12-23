@@ -1,13 +1,14 @@
 import type {
+  Plugin,
   Setting,
   SettingDefinitionItem
 } from 'obsidian';
 
 import { invokeAsyncSafely } from 'obsidian-dev-utils/async';
-import { PluginSettingsTabBase } from 'obsidian-dev-utils/obsidian/plugin/plugin-settings-tab-base';
+import { PluginSettingsTabBase } from 'obsidian-dev-utils/obsidian/plugin/plugin-settings-tab';
 
 import type { PluginSettings } from './PluginSettings.ts';
-import type { PluginTypes } from './PluginTypes.ts';
+import type { PluginSettingsComponent } from './PluginSettingsComponent.ts';
 
 const POSITION_OPTIONS = {
   'body': 'Beginning of the body',
@@ -18,9 +19,16 @@ const POSITION_OPTIONS = {
 
 type TextKey = 'titleBodyKey' | 'titleSeparator';
 
-export class PluginSettingsTab extends PluginSettingsTabBase<PluginTypes> {
+export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
+  private readonly settingsComponent: PluginSettingsComponent;
+
+  public constructor(plugin: Plugin, settingsComponent: PluginSettingsComponent) {
+    super({ plugin, pluginSettingsComponent: settingsComponent });
+    this.settingsComponent = settingsComponent;
+  }
+
   public override getControlValue(key: string): unknown {
-    const value: unknown = this.plugin.settings[key as keyof PluginSettings];
+    const value: unknown = this.settingsComponent.settings[key as keyof PluginSettings];
     // One excluded folder per line.
     return Array.isArray(value) ? value.join('\n') : value;
   }
@@ -74,7 +82,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginTypes> {
     const stored = key === 'excludedFolders'
       ? String(value).split('\n').filter((line) => line.trim() !== '')
       : value;
-    await this.plugin.settingsManager.editAndSave((settings) => {
+    await this.settingsComponent.editAndSave((settings) => {
       Object.assign(settings, { [key]: stored });
     });
   }
@@ -82,25 +90,25 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginTypes> {
   /** A text field that shows spaces as ␣ while it is not being edited. */
   private renderVisibleSpaces(setting: Setting, key: TextKey, placeholder: string): void {
     setting.addText((text) => {
-      function show(value: string): string {
-        return value.replace(/ /g, '␣');
-      }
-
-      function hide(value: string): string {
-        return value.replace(/␣/g, ' ');
-      }
-
       text.setPlaceholder(placeholder)
-        .setValue(show(this.plugin.settings[key]))
+        .setValue(showSpaces(this.settingsComponent.settings[key]))
         .onChange((value) => {
-          invokeAsyncSafely(() => this.setControlValue(key, hide(value)));
+          invokeAsyncSafely(() => this.setControlValue(key, hideSpaces(value)));
         });
       text.inputEl.addEventListener('focus', () => {
-        text.inputEl.value = hide(text.inputEl.value);
+        text.inputEl.value = hideSpaces(text.inputEl.value);
       });
       text.inputEl.addEventListener('blur', () => {
-        text.inputEl.value = show(text.inputEl.value);
+        text.inputEl.value = showSpaces(text.inputEl.value);
       });
     });
   }
+}
+
+function hideSpaces(value: string): string {
+  return value.replaceAll('␣', ' ');
+}
+
+function showSpaces(value: string): string {
+  return value.replaceAll(' ', '␣');
 }

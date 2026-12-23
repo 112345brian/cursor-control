@@ -1,3 +1,1 @@
-import { Plugin } from './Plugin.ts';
-
-export default Plugin;
+export { Plugin as default } from './Plugin.ts';

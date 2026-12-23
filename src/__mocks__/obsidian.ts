@@ -20,7 +20,25 @@ export class Setting {}
 export class Notice {
   constructor(_msg: string) {}
 }
-export class Component {}
+export class Component {
+  public _children: Component[] = [];
+  public _loaded = false;
+  private cleanups: (() => void)[] = [];
+  public load(): void {
+    this._loaded = true;
+    this.onload();
+  }
+  public onload(): void {}
+  public register(cleanup: () => void): void {
+    this.cleanups.push(cleanup);
+  }
+  public unload(): void {
+    this._loaded = false;
+    for (const cleanup of this.cleanups.splice(0)) {
+      cleanup();
+    }
+  }
+}
 export class Events {}
 export class WorkspaceLeaf {}
 
@@ -28,7 +46,7 @@ export const Platform = {
   isMobile: false,
   isDesktop: true,
   isIosApp: false,
-  isAndroidApp: false,
+  isAndroidApp: false
 };
 
 export interface MarkdownFileInfo {

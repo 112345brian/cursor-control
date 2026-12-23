@@ -35,7 +35,8 @@
     "jiti": "latest",
     "jsdom": "^29.1.1",
     "obsidian": "^1.16.0",
-    "obsidian-dev-utils": "^55.0.0",
+    "obsidian-dev-utils": "107.5.1",
+    "obsidian-integration-testing": "^17.10.0",
     "obsidian-typings": "obsidian-public-latest",
     "vitest": "^4.1.8"
   },
@@ -43,7 +44,6 @@
     "@antfu/utils": "9.2.0",
     "boolean": "npm:dry-uninstall",
     "dompurify": "3.0.1",
-    "type-fest": "latest",
-    "eslint-plugin-obsidianmd": "0.6.0"
+    "type-fest": "latest"
   }
 }

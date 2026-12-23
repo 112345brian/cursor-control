@@ -40,10 +40,10 @@ async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
   Object.assign(plugin, {
     app: { workspace: { activeEditor: view, getActiveViewOfType: () => view, on: vi.fn() } },
     register: (cleanup: () => void) => cleanups.push(cleanup),
-    registerEvent: vi.fn(),
-    settings
+    registerEvent: vi.fn()
   });
   await plugin.onloadImpl();
+  Object.defineProperty(plugin, 'cursorSettings', { value: settings });
 
   return {
     open: (path, ageMs = 0) => {

@@ -2,24 +2,26 @@ import type {
   MarkdownFileInfo,
   TFile
 } from 'obsidian';
+import type { ReadonlyDeep } from 'type-fest';
 
 import {
   MarkdownView,
   normalizePath,
   Platform
 } from 'obsidian';
-import { PluginBase } from 'obsidian-dev-utils/obsidian/plugin/plugin-base';
+import { PluginSettingsTabComponent } from 'obsidian-dev-utils/obsidian/components/plugin-settings-tab-component';
+import { PluginBase } from 'obsidian-dev-utils/obsidian/plugin/plugin';
 
 import type {
   CursorPosition,
-  CursorPositionOrNone
+  CursorPositionOrNone,
+  PluginSettings
 } from './PluginSettings.ts';
-import type { PluginTypes } from './PluginTypes.ts';
 
-import { PluginSettingsManager } from './PluginSettingsManager.ts';
+import { PluginSettingsComponent } from './PluginSettingsComponent.ts';
 import { PluginSettingsTab } from './PluginSettingsTab.ts';
 
-const NEW_FILE_TTL_MS = 5_000;
+const NEW_FILE_TTL_MS = 5000;
 const TEMPLATER_DEFER_MS = 350;
 // Inspired by obsidian-last-position: apply, verify, retry if wrong.
 // Mobile Obsidian initializes more slowly so we give it a longer window.
@@ -29,13 +31,13 @@ const RETRY_DELAY_MS = 100;
 // Frontmatter requires at least an opening --- and one closing line.
 const FRONTMATTER_MIN_LINES = 2;
 
-const VALID_FRONTMATTER_VALUES: readonly CursorPositionOrNone[] = [
+const VALID_FRONTMATTER_VALUES: ReadonlySet<CursorPositionOrNone> = new Set([
   'body',
   'end',
   'none',
   'title',
   'title-highlighted'
-];
+]);
 
 interface EditorPosition {
   ch: number;
@@ -62,14 +64,21 @@ interface TemplaterPluginSettings {
 
 /** `Document.execCommand` without its deprecation marker. */
 interface TextCommandDocument {
-  execCommand(commandId: string, showUI: boolean, value: string): boolean;
+  execCommand: (commandId: string, showUI: boolean, value: string) => boolean;
 }
 
-export class Plugin extends PluginBase<PluginTypes> {
+export class Plugin extends PluginBase {
+  public get cursorSettings(): ReadonlyDeep<PluginSettings> {
+    return this.settingsComponent.settings;
+  }
+
   // Removes the listener that stops the retry chain when the user types in the title.
   private abortCleanup: (() => void) | null = null;
   private isStopped = false;
   private readonly retryAborted = new Set<string>();
+  // eslint-disable-next-line no-restricted-syntax -- Set in onloadImpl, before anything can read it.
+  private settingsComponent!: PluginSettingsComponent;
+
   // Removes the separator/body-key listeners from the title element, which
   // Obsidian reuses from note to note.
   private titleCleanup: (() => void) | null = null;
@@ -135,7 +144,7 @@ export class Plugin extends PluginBase<PluginTypes> {
         const override = view ? this.getFrontmatterOverride(view, true) : null;
         // Frontmatter override takes priority; fall back to the onCreate setting.
         // Override can be 'none' (explicit suppression) or null (not set — use setting).
-        const templaterPosition = override ?? this.settings.onCreate;
+        const templaterPosition = override ?? this.cursorSettings.onCreate;
         this.log('Templater defer resolved', { override, templaterPosition });
         if (templaterPosition !== 'none') {
           this.setCursorPosition(editor, templaterPosition);
@@ -148,7 +157,7 @@ export class Plugin extends PluginBase<PluginTypes> {
       ? this.resolvePositionForNew(file)
       : this.resolvePositionForOpen(file);
 
-    this.log('resolved position:', position, '| settings onCreate:', this.settings.onCreate, 'onOpen:', this.settings.onOpen);
+    this.log('resolved position:', position, '| settings onCreate:', this.cursorSettings.onCreate, 'onOpen:', this.cursorSettings.onOpen);
 
     if (position === 'none') {
       return;
@@ -168,7 +177,7 @@ export class Plugin extends PluginBase<PluginTypes> {
   }
 
   public isExcluded(file: TFile): boolean {
-    return this.settings.excludedFolders.some((folder) => {
+    return this.cursorSettings.excludedFolders.some((folder) => {
       const trimmed = folder.trim();
       const normalized = trimmed ? normalizePath(trimmed) : '';
       if (!normalized || normalized === '/') {
@@ -183,8 +192,8 @@ export class Plugin extends PluginBase<PluginTypes> {
   }
 
   public log(...args: unknown[]): void {
-    if (this.settings.debugMode) {
-      console.debug('[CursorControl]', ...args);
+    if (this.cursorSettings.debugMode) {
+      window.console.debug('[CursorControl]', ...args);
     }
   }
 
@@ -193,8 +202,8 @@ export class Plugin extends PluginBase<PluginTypes> {
     if (editor.lineCount() < FRONTMATTER_MIN_LINES || editor.getLine(0).trim() !== '---') {
       return null;
     }
-    const escapedKey = key.replace(/-/g, '\\-');
-    const pattern = new RegExp(`^${escapedKey}:\\s*["']?([^"'\\s]+)["']?`);
+    const escapedKey = key.replaceAll('-', String.raw`\-`);
+    const pattern = new RegExp(String.raw`^${escapedKey}:\s*["']?([^"'\s]+)["']?`);
     for (let i = 1; i < editor.lineCount(); i++) {
       const line = editor.getLine(i);
       if (line.trim() === '---') {
@@ -203,7 +212,7 @@ export class Plugin extends PluginBase<PluginTypes> {
       const match = pattern.exec(line);
       if (match) {
         const value = match[1] as CursorPositionOrNone;
-        if (VALID_FRONTMATTER_VALUES.includes(value)) {
+        if (VALID_FRONTMATTER_VALUES.has(value)) {
           return value;
         }
       }
@@ -219,7 +228,7 @@ export class Plugin extends PluginBase<PluginTypes> {
         return override;
       }
     }
-    return this.settings.onCreate;
+    return this.cursorSettings.onCreate;
   }
 
   public resolvePositionForOpen(file: TFile): CursorPositionOrNone {
@@ -230,7 +239,7 @@ export class Plugin extends PluginBase<PluginTypes> {
         return override;
       }
     }
-    return this.settings.onOpen;
+    return this.cursorSettings.onOpen;
   }
 
   public retryCursor(file: TFile, position: CursorPosition, retriesLeft: number): void {
@@ -321,8 +330,8 @@ export class Plugin extends PluginBase<PluginTypes> {
             // If a separator is configured, intercept the first keypress: if it
             // Matches the separator's leading character, append the full separator
             // To the title instead of replacing the selected text.
-            const separator = this.settings.titleSeparator;
-            const bodyKey = this.settings.titleBodyKey;
+            const separator = this.cursorSettings.titleSeparator;
+            const bodyKey = this.cursorSettings.titleBodyKey;
 
             if (separator || bodyKey) {
               // Remove any listener from a previous retry to avoid stacking duplicates.
@@ -410,16 +419,17 @@ export class Plugin extends PluginBase<PluginTypes> {
       const lastLine = Math.max(0, ed.lineCount() - 1);
       ed.focus();
       ed.setCursor({ ch: ed.getLine(lastLine).length, line: lastLine });
-    } catch (err) {
-      if (err instanceof RangeError) {
-        this.log('setCursorPosition: RangeError suppressed (doc not ready)', { err, position });
+    } catch (error) {
+      if (error instanceof RangeError) {
+        this.log('setCursorPosition: RangeError suppressed (doc not ready)', { err: error, position });
         return;
       }
-      throw err;
+      throw error;
     }
   }
 
   public templaterWillProcess(file: TFile): boolean {
+    // eslint-disable-next-line no-restricted-syntax -- Local view of an internal Obsidian property.
     type AppWithPlugins = { plugins?: ObsidianPluginsRecord } & typeof this.app;
     const obsidianApp = this.app as AppWithPlugins;
     const plugin = obsidianApp.plugins?.plugins?.['templater-obsidian'];
@@ -465,16 +475,12 @@ export class Plugin extends PluginBase<PluginTypes> {
     this.retryCursor(file, position, maxRetries);
   }
 
-  protected override createSettingsManager(): PluginSettingsManager {
-    return new PluginSettingsManager(this);
-  }
-
-  protected override createSettingsTab(): null | PluginSettingsTab {
-    return new PluginSettingsTab(this);
-  }
-
   protected override async onloadImpl(): Promise<void> {
     await super.onloadImpl();
+    this.settingsComponent = this.addChild(new PluginSettingsComponent(this));
+    // The handlers below read the settings, so wait for data.json.
+    await this.settingsComponent.whenLoadedFromFile();
+    this.addChild(new PluginSettingsTabComponent({ plugin: this, pluginSettingsTab: new PluginSettingsTab(this, this.settingsComponent) }));
     this.register(() => {
       this.isStopped = true;
       this.clearTitleListeners();

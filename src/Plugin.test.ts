@@ -97,7 +97,7 @@ function makePlugin(
     isNewlyCreated: Plugin.prototype.isNewlyCreated,
     isExcluded: Plugin.prototype.isExcluded,
     templaterWillProcess: vi.fn().mockReturnValue(false),
-    settings
+    cursorSettings: settings
   } as any;
 }
 
