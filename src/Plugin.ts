@@ -478,8 +478,9 @@ export class Plugin extends PluginBase {
   protected override async onloadImpl(): Promise<void> {
     await super.onloadImpl();
     this.settingsComponent = this.addChild(new PluginSettingsComponent(this));
-    // The handlers below read the settings, so wait for data.json.
-    await this.settingsComponent.whenLoadedFromFile();
+    // The handlers below read the settings, so wait for data.json. This rejects
+    // on an unreadable file, where `whenLoadedFromFile` would never settle.
+    await this.settingsComponent.loadWithPromises();
     this.addChild(new PluginSettingsTabComponent({ plugin: this, pluginSettingsTab: new PluginSettingsTab(this, this.settingsComponent) }));
     this.register(() => {
       this.isStopped = true;

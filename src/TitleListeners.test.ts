@@ -172,3 +172,20 @@ describe('template-filled new note', () => {
     expect(editor.setCursor).toHaveBeenCalledWith(expected);
   });
 });
+
+describe('an unreadable data.json', () => {
+  it('fails the load instead of hanging, and writes nothing', async () => {
+    const saveData = vi.fn();
+    const plugin = new (Plugin as unknown as new () => any)();
+    Object.assign(plugin, {
+      app: { workspace: { on: vi.fn() } },
+      loadData: () => Promise.reject(new SyntaxError('Unexpected token')),
+      register: vi.fn(),
+      registerEvent: vi.fn(),
+      saveData
+    });
+    await expect(plugin.onloadImpl()).rejects.toThrow();
+    expect(saveData).not.toHaveBeenCalled();
+    expect(plugin.registerEvent).not.toHaveBeenCalled();
+  });
+});
