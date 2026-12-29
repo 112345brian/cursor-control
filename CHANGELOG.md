@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## 1.2.0
 
 - Folder rules: give a folder and its subfolders their own cursor position for new and opened notes.
 - Group the settings under headings.
