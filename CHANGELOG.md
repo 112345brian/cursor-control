@@ -1,12 +1,9 @@
 # CHANGELOG
 
-## Unreleased
+## 1.1.0
 
 - Fix: wait for Templater again on versions that keep "trigger on file creation" per device.
 - Fix: highlight the title again when a template renames a new note.
-
-## 1.1.0
-
 - Fix: the separator and title-to-body keys no longer stay active on the next note, or after the plugin is disabled.
 - Fix: typing in one note's title no longer cancels cursor placement for a later note at the same path.
 - Fix: title modes work in pop-out windows.
