@@ -167,3 +167,50 @@ describe('a data.json that is deleted while loaded', () => {
     expect(stored(disk)).toMatchObject({ onOpen: 'body' });
   });
 });
+
+describe('folder rules', () => {
+  const rules = (disk: { data: unknown }): unknown => stored(disk)?.['folderRules'];
+
+  it('adds, edits and deletes a rule', async () => {
+    const { disk, tab } = await loadSettings(null);
+    await tab.addFolderRule();
+    await tab.setControlValue('folderRules.0.folder', 'daily');
+    await tab.setControlValue('folderRules.0.onCreate', 'end');
+    expect(tab.getControlValue('folderRules.0.onCreate')).toBe('end');
+    expect(rules(disk)).toEqual([{ folder: 'daily', onCreate: 'end', onOpen: 'inherit' }]);
+    await tab.deleteFolderRule(0);
+    expect(rules(disk)).toEqual([]);
+  });
+
+  it('ignores an edit to a rule that was just deleted', async () => {
+    const { disk, tab } = await loadSettings({ folderRules: [{ folder: 'a' }] });
+    await Promise.all([tab.deleteFolderRule(0), tab.setControlValue('folderRules.0.folder', 'b')]);
+    expect(rules(disk)).toEqual([]);
+  });
+
+  it('completes a partial rule on load', async () => {
+    const { tab } = await loadSettings({ folderRules: [{ folder: 'a' }] });
+    expect(tab.getControlValue('folderRules.0.onOpen')).toBe('inherit');
+  });
+
+  it('shows one section per rule, and says when a rule cannot apply', async () => {
+    const { tab } = await loadSettings({ excludedFolders: ['t'], folderRules: [{ folder: 'daily' }, { folder: 't/x' }, {}] });
+    const groups = (tab.getSettingDefinitions() as { heading: string; id?: string; items: { desc?: string }[] }[])
+      .filter((group) => group.id?.startsWith('folderRules.'));
+    expect(groups.map((group) => group.heading)).toEqual(['daily', 't/x', 'New rule']);
+    expect(groups.map((group) => group.items[0]?.desc)).toEqual([
+      '',
+      'This rule does nothing, because the folder is excluded below.',
+      'This rule does nothing until you choose a folder.'
+    ]);
+  });
+
+  it('redraws when a heading changes, not when a position does', async () => {
+    const { tab } = await loadSettings({ folderRules: [{ folder: 'a' }] });
+    const update = vi.spyOn(tab, 'update');
+    await tab.setControlValue('folderRules.0.onCreate', 'end');
+    expect(update).not.toHaveBeenCalled();
+    await tab.setControlValue('folderRules.0.folder', 'b');
+    expect(update).toHaveBeenCalledOnce();
+  });
+});

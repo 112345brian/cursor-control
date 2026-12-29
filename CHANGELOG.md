@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Unreleased
+
+- Folder rules: give a folder and its subfolders their own cursor position for new and opened notes.
+- Group the settings under headings.
+
 ## 1.1.0
 
 - Fix: wait for Templater again on versions that keep "trigger on file creation" per device.

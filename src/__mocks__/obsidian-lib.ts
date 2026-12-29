@@ -24,6 +24,7 @@ export class PluginBase extends Plugin {
 
 export class PluginSettingsTabBase {
   public constructor(_params: unknown) {}
+  public update(): void {}
 }
 
 export class PluginSettingsTabComponent {

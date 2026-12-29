@@ -498,3 +498,34 @@ describe('templaterWillProcess', () => {
     expect(p.templaterWillProcess(makeFile())).toBe(enabled);
   });
 });
+
+describe('folder rules', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const rule = { folder: 'daily', onCreate: 'end', onOpen: 'body' } as const;
+
+  it('places the cursor for a new note by its folder', () => {
+    const plugin = makePlugin('title');
+    plugin.cursorSettings.folderRules = [rule];
+    expect(plugin.resolvePositionForNew(makeFile('daily/a.md', Date.now()))).toBe('end');
+    expect(plugin.resolvePositionForNew(makeFile('other/a.md', Date.now()))).toBe('title');
+  });
+
+  it('places the cursor for an opened note by its folder', () => {
+    const plugin = makePlugin('title', 'none');
+    plugin.cursorSettings.folderRules = [rule];
+    expect(plugin.resolvePositionForOpen(makeFile('daily/a.md'))).toBe('body');
+  });
+
+  it('applies the folder rule after waiting for Templater', () => {
+    const plugin = makePlugin('title');
+    plugin.cursorSettings.folderRules = [rule];
+    plugin.templaterWillProcess.mockReturnValue(true);
+    setActiveEditor(plugin, { ...makeEditorInfo(['']), file: { path: 'daily/a.md' } as any });
+    const spy = vi.spyOn(plugin, 'setCursorPosition');
+    plugin.handleFileOpen(makeFile('daily/a.md', Date.now()));
+    vi.advanceTimersByTime(350);
+    expect(spy).toHaveBeenCalledWith(expect.anything(), 'end');
+  });
+});

@@ -9,7 +9,6 @@ import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/pl
 import { PluginBase } from '@mnaoumov/obsidian-lib/plugin/plugin';
 import {
   MarkdownView,
-  normalizePath,
   Platform
 } from 'obsidian';
 
@@ -19,6 +18,10 @@ import type {
   PluginSettings
 } from './PluginSettings.ts';
 
+import {
+  defaultPosition,
+  isInFolder
+} from './FolderRules.ts';
 import { PluginSettingsComponent } from './PluginSettingsComponent.ts';
 import { PluginSettingsTab } from './PluginSettingsTab.ts';
 
@@ -151,9 +154,9 @@ export class Plugin extends PluginBase {
         }
         const view = editor instanceof MarkdownView ? editor : null;
         const override = view ? this.getFrontmatterOverride(view, true) : null;
-        // Frontmatter override takes priority; fall back to the onCreate setting.
+        // Frontmatter override takes priority; fall back to the folder rule, then onCreate.
         // Override can be 'none' (explicit suppression) or null (not set — use setting).
-        const templaterPosition = override ?? this.cursorSettings.onCreate;
+        const templaterPosition = override ?? defaultPosition(this.cursorSettings, file.path, true);
         this.log('Templater defer resolved', { override, templaterPosition });
         if (templaterPosition === 'title') {
           this.setCursorPosition(editor, templaterPosition);
@@ -188,14 +191,7 @@ export class Plugin extends PluginBase {
   }
 
   public isExcluded(file: TFile): boolean {
-    return this.cursorSettings.excludedFolders.some((folder) => {
-      const trimmed = folder.trim();
-      const normalized = trimmed ? normalizePath(trimmed) : '';
-      if (!normalized || normalized === '/') {
-        return false;
-      }
-      return file.path === normalized || file.path.startsWith(`${normalized}/`);
-    });
+    return this.cursorSettings.excludedFolders.some((folder) => isInFolder(file.path, folder));
   }
 
   public isNewlyCreated(file: TFile): boolean {
@@ -240,7 +236,7 @@ export class Plugin extends PluginBase {
         return override;
       }
     }
-    return this.cursorSettings.onCreate;
+    return defaultPosition(this.cursorSettings, file.path, true);
   }
 
   public resolvePositionForOpen(file: TFile): CursorPositionOrNone {
@@ -251,7 +247,7 @@ export class Plugin extends PluginBase {
         return override;
       }
     }
-    return this.cursorSettings.onOpen;
+    return defaultPosition(this.cursorSettings, file.path, false);
   }
 
   public retryCursor(file: TFile, position: CursorPosition, retriesLeft: number): void {

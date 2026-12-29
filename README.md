@@ -28,6 +28,12 @@ Useful with timestamp-based note names: with separator set to ` - `, pressing Sp
 
 Only applies to **Title highlighted** mode. Pressing this key (for example `Enter`) while the title is selected moves the cursor to the body.
 
+### Folder rules
+
+Give a folder and its subfolders their own position for new notes, opened notes, or both. Anything left on **Use the general setting** falls through to the next matching rule, then to the general setting. When folders nest, the deepest one wins.
+
+A note's own `cursor-position` frontmatter beats every rule, and excluded folders are never touched.
+
 ### Excluded folders
 
 Notes inside listed folders (one per line) will never have their cursor moved.

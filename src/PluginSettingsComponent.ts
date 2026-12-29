@@ -9,6 +9,7 @@ import {
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
 import { Notice } from 'obsidian';
 
+import { sanitizeFolderRules } from './FolderRules.ts';
 import { PluginSettings } from './PluginSettings.ts';
 
 interface PendingData {
@@ -126,6 +127,10 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     // Migrate from v0.1.x: single `cursorPosition` → `onCreate`
     if (record['cursorPosition'] !== undefined && record['onCreate'] === undefined) {
       record['onCreate'] = record['cursorPosition'];
+    }
+
+    if (record['folderRules'] !== undefined) {
+      record['folderRules'] = sanitizeFolderRules(record['folderRules']);
     }
   }
 }
