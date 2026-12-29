@@ -16,6 +16,8 @@ const BODY = { ch: 0, line: 0 };
 interface Harness {
   open: (path: string, ageMs?: number) => void;
   plugin: any;
+  rename: (newName: string) => void;
+  setEphemeralState: ReturnType<typeof vi.fn>;
   setCursor: ReturnType<typeof vi.fn>;
   settings: PluginSettings;
   unload: () => void;
@@ -25,11 +27,13 @@ interface Harness {
 async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
   const setCursor = vi.fn();
   const editor = { focus: vi.fn(), getLine: () => '', lineCount: () => 1, setCursor };
+  const setEphemeralState = vi.fn();
+  let onRename: ((file: unknown) => void) | undefined;
   const view = Object.assign(Object.create(MarkdownView.prototype), {
     containerEl: { querySelector: () => titleEl },
     editor,
     file: null,
-    leaf: { setEphemeralState: vi.fn() }
+    leaf: { setEphemeralState }
   });
   const settings = new PluginSettings();
   settings.onCreate = 'title-highlighted';
@@ -38,7 +42,17 @@ async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
   const cleanups: (() => void)[] = [];
   const plugin = new (Plugin as unknown as new () => any)();
   Object.assign(plugin, {
-    app: { vault: { adapter: { exists: () => Promise.resolve(false) } }, workspace: { activeEditor: view, getActiveViewOfType: () => view, on: vi.fn() } },
+    app: {
+      vault: {
+        adapter: { exists: () => Promise.resolve(false) },
+        on: (name: string, callback: (file: unknown) => void) => {
+          if (name === 'rename') {
+            onRename = callback;
+          }
+        }
+      },
+      workspace: { activeEditor: view, getActiveViewOfType: () => view, on: vi.fn() }
+    },
     manifest: { dir: '' },
     register: (cleanup: () => void) => cleanups.push(cleanup),
     registerEvent: vi.fn()
@@ -52,6 +66,14 @@ async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
       plugin.handleFileOpen(view.file);
     },
     plugin,
+    rename: (newName) => {
+      // Obsidian mutates the same TFile, then redraws the title.
+      view.file.path = `${newName}.md`;
+      titleEl.textContent = newName;
+      titleEl.ownerDocument.getSelection()?.removeAllRanges();
+      onRename?.(view.file);
+    },
+    setEphemeralState,
     setCursor,
     settings,
     unload: () => {
@@ -188,5 +210,50 @@ describe('an unreadable data.json', () => {
     await expect(plugin.onloadImpl()).rejects.toThrow();
     expect(saveData).not.toHaveBeenCalled();
     expect(plugin.registerEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('renaming a new note', () => {
+  const selected = (): string => document.getSelection()?.toString() ?? '';
+
+  it('highlights the new title again', async () => {
+    const titleEl = makeTitle();
+    const { open, rename } = await createPlugin(titleEl);
+    open('Untitled.md');
+    vi.advanceTimersByTime(3000);
+    rename('261228_153437');
+    vi.advanceTimersByTime(200);
+    expect(selected()).toBe('261228_153437');
+  });
+
+  it.each(['keydown', 'beforeinput', 'pointerdown'])('leaves focus alone after a %s from the user', async (type) => {
+    const titleEl = makeTitle();
+    const { open, rename, setEphemeralState } = await createPlugin(titleEl);
+    open('Untitled.md');
+    document.body.dispatchEvent(new Event(type, { bubbles: true }));
+    setEphemeralState.mockClear();
+    rename('My own name');
+    vi.advanceTimersByTime(3000);
+    expect(setEphemeralState).not.toHaveBeenCalled();
+  });
+
+  it('ignores a rename of an older note', async () => {
+    const titleEl = makeTitle();
+    const { open, rename, setEphemeralState } = await createPlugin(titleEl);
+    open('Old.md', 60_000);
+    rename('Renamed');
+    vi.advanceTimersByTime(3000);
+    expect(setEphemeralState).not.toHaveBeenCalled();
+  });
+
+  it('does nothing after the plugin is disabled', async () => {
+    const titleEl = makeTitle();
+    const { open, rename, setEphemeralState, unload } = await createPlugin(titleEl);
+    open('Untitled.md');
+    unload();
+    setEphemeralState.mockClear();
+    rename('261228_153437');
+    vi.advanceTimersByTime(3000);
+    expect(setEphemeralState).not.toHaveBeenCalled();
   });
 });

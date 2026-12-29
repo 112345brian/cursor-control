@@ -1,5 +1,6 @@
 import type {
   MarkdownFileInfo,
+  TAbstractFile,
   TFile
 } from 'obsidian';
 import type { ReadonlyDeep } from 'type-fest';
@@ -30,6 +31,10 @@ const MAX_RETRIES_MOBILE = 20; //  20 × 100 ms = 2 s
 const RETRY_DELAY_MS = 100;
 // Frontmatter requires at least an opening --- and one closing line.
 const FRONTMATTER_MIN_LINES = 2;
+// Since 2.2x `Templater` keeps its on-creation switch per device, not in data.json.
+const TEMPLATER_LOCAL_SETTINGS_KEY = 'templater-local-settings';
+// Any of these means the user has taken over, so a later rename is theirs.
+const USER_INPUT_EVENTS = ['beforeinput', 'keydown', 'pointerdown'] as const;
 
 const VALID_FRONTMATTER_VALUES: ReadonlySet<CursorPositionOrNone> = new Set([
   'body',
@@ -75,6 +80,8 @@ export class Plugin extends PluginBase {
 
   // Removes the listener that stops the retry chain when the user types in the title.
   private abortCleanup: (() => void) | null = null;
+  private highlightedFile: null | TFile = null;
+  private inputCleanup: (() => void) | null = null;
   private isStopped = false;
   private readonly retryAborted = new Set<string>();
   // eslint-disable-next-line no-restricted-syntax -- Set in onloadImpl, before anything can read it.
@@ -89,6 +96,7 @@ export class Plugin extends PluginBase {
     this.abortCleanup = null;
     this.titleCleanup?.();
     this.titleCleanup = null;
+    this.forgetHighlightedFile();
   }
 
   public getBodyStart(editorInfo: MarkdownFileInfo): EditorPosition {
@@ -147,8 +155,10 @@ export class Plugin extends PluginBase {
         // Override can be 'none' (explicit suppression) or null (not set — use setting).
         const templaterPosition = override ?? this.cursorSettings.onCreate;
         this.log('Templater defer resolved', { override, templaterPosition });
-        if (templaterPosition !== 'none') {
+        if (templaterPosition === 'title') {
           this.setCursorPosition(editor, templaterPosition);
+        } else if (templaterPosition !== 'none') {
+          this.watchAndRedirect(file, templaterPosition);
         }
       }, TEMPLATER_DEFER_MS);
       return;
@@ -438,8 +448,11 @@ export class Plugin extends PluginBase {
     if (!plugin) {
       return false;
     }
-    return (plugin.templater?.files_with_pending_templates?.has(file.path) ?? false)
-      || (plugin.settings?.trigger_on_file_creation ?? false);
+    if (plugin.templater?.files_with_pending_templates?.has(file.path)) {
+      return true;
+    }
+    const local = this.app.loadLocalStorage(TEMPLATER_LOCAL_SETTINGS_KEY) as null | TemplaterPluginSettings;
+    return plugin.settings?.trigger_on_file_creation ?? local?.trigger_on_file_creation ?? false;
   }
 
   // Apply immediately, then watch for the full init window and reapply whenever
@@ -450,6 +463,10 @@ export class Plugin extends PluginBase {
     if (position === 'title') {
       // Obsidian's default for new notes is already cursor-at-title-end.
       return;
+    }
+
+    if (position === 'title-highlighted') {
+      this.watchForUserInput(file);
     }
 
     const editor = this.app.workspace.activeEditor;
@@ -477,6 +494,31 @@ export class Plugin extends PluginBase {
     this.retryCursor(file, position, maxRetries);
   }
 
+  // Remembers the highlighted note until the user touches anything, so a rename
+  // made by a template can be told apart from one the user typed.
+  public watchForUserInput(file: TFile): void {
+    this.forgetHighlightedFile();
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const titleEl = view?.containerEl.querySelector<HTMLElement>('.inline-title');
+    if (!titleEl) {
+      return;
+    }
+
+    const doc = titleEl.ownerDocument;
+    const forget = (): void => {
+      this.forgetHighlightedFile();
+    };
+    for (const type of USER_INPUT_EVENTS) {
+      doc.addEventListener(type, forget, { capture: true });
+    }
+    this.highlightedFile = file;
+    this.inputCleanup = (): void => {
+      for (const type of USER_INPUT_EVENTS) {
+        doc.removeEventListener(type, forget, { capture: true });
+      }
+    };
+  }
+
   protected override async onloadImpl(): Promise<void> {
     await super.onloadImpl();
     this.settingsComponent = this.addChild(new PluginSettingsComponent(this));
@@ -500,5 +542,30 @@ export class Plugin extends PluginBase {
     this.registerEvent(
       this.app.workspace.on('file-open', this.handleFileOpen.bind(this))
     );
+    this.registerEvent(
+      this.app.vault.on('rename', this.handleRename.bind(this))
+    );
+  }
+
+  private forgetHighlightedFile(): void {
+    this.inputCleanup?.();
+    this.inputCleanup = null;
+    this.highlightedFile = null;
+  }
+
+  // A template that renames a new note redraws its title and drops the highlight.
+  private handleRename(file: TAbstractFile): void {
+    const highlighted = this.highlightedFile;
+    if (file !== highlighted || !this.isNewlyCreated(highlighted) || this.isExcluded(highlighted)) {
+      return;
+    }
+
+    // Wait for Obsidian to redraw the title.
+    window.setTimeout(() => {
+      if (this.isStopped || this.highlightedFile !== highlighted || this.app.workspace.activeEditor?.file !== highlighted) {
+        return;
+      }
+      this.watchAndRedirect(highlighted, 'title-highlighted');
+    }, RETRY_DELAY_MS);
   }
 }

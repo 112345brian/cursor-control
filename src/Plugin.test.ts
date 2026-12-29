@@ -72,6 +72,7 @@ function makePlugin(
 
   return {
     app: {
+      loadLocalStorage: vi.fn().mockReturnValue(null),
       vault: { on: vi.fn().mockReturnValue({ id: 1 }) },
       workspace: {
         get activeEditor() {
@@ -83,9 +84,11 @@ function makePlugin(
       _activeEditorRef: activeEditor
     } as unknown as App,
     clearTitleListeners: Plugin.prototype.clearTitleListeners,
+    forgetHighlightedFile: (Plugin.prototype as any).forgetHighlightedFile,
     handleFileOpen: Plugin.prototype.handleFileOpen,
     log: Plugin.prototype.log,
     watchAndRedirect: Plugin.prototype.watchAndRedirect,
+    watchForUserInput: Plugin.prototype.watchForUserInput,
     retryCursor: Plugin.prototype.retryCursor,
     getFrontmatterOverride: Plugin.prototype.getFrontmatterOverride,
     readFrontmatterKey: Plugin.prototype.readFrontmatterKey,
@@ -342,6 +345,16 @@ describe('Templater', () => {
     vi.advanceTimersByTime(350);
     expect(spy).toHaveBeenCalledWith(templateEditor, 'end');
   });
+
+  it('keeps watching for focus steals after the deferred placement', () => {
+    const plugin = makePlugin('body');
+    plugin.templaterWillProcess.mockReturnValue(true);
+    setActiveEditor(plugin, makeEditorInfo(['']));
+    const spy = vi.spyOn(plugin, 'retryCursor');
+    plugin.handleFileOpen(makeFile('test.md', Date.now()));
+    vi.advanceTimersByTime(350);
+    expect(spy).toHaveBeenCalledWith(expect.anything(), 'body', 10);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -477,5 +490,11 @@ describe('templaterWillProcess', () => {
       }
     });
     expect(p.templaterWillProcess(makeFile())).toBe(true);
+  });
+
+  it.each([true, false])('reads the trigger Templater keeps in local storage: %s', (enabled) => {
+    const p = withTemplater({ 'templater-obsidian': { settings: {} } });
+    (p.app as any).loadLocalStorage.mockImplementation((key: string) => key === 'templater-local-settings' ? { trigger_on_file_creation: enabled } : null);
+    expect(p.templaterWillProcess(makeFile())).toBe(enabled);
   });
 });
