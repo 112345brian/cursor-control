@@ -1,9 +1,10 @@
 # CHANGELOG
 
-## Unreleased
+## 1.2.1
 
 - Fix: pressing Enter, typing or clicking in a new note right after it opens is no longer undone by the title being focused again.
 - Fix: Space or other typing in a new note's title no longer lands in front of the name when a template has just renamed it.
+- Fix: what you type in the title before a template renames the note is kept on the new name.
 
 ## 1.2.0
 
