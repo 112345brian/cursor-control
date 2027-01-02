@@ -32,6 +32,9 @@ const TEMPLATER_DEFER_MS = 350;
 const MAX_RETRIES_DESKTOP = 10; //  10 × 100 ms = 1 s
 const MAX_RETRIES_MOBILE = 20; //  20 × 100 ms = 2 s
 const RETRY_DELAY_MS = 100;
+// How often, and how long, to look for the redrawn title after a rename.
+const TITLE_POLL_MS = 10;
+const TITLE_POLLS = 100;
 // Frontmatter requires at least an opening --- and one closing line.
 const FRONTMATTER_MIN_LINES = 2;
 // Since 2.2x `Templater` keeps its on-creation switch per device, not in data.json.
@@ -79,6 +82,12 @@ interface TextCommandDocument {
   readonly execCommand: (commandId: string, showUI: boolean, value: string) => boolean;
 }
 
+interface TypedTitle {
+  readonly file: TFile;
+  readonly oldName: string;
+  readonly text: string;
+}
+
 export class Plugin extends PluginBase {
   public get cursorSettings(): ReadonlyDeep<PluginSettings> {
     return this.settingsComponent.settings;
@@ -95,6 +104,8 @@ export class Plugin extends PluginBase {
   // Removes the separator/body-key listeners from the title element, which
   // Obsidian reuses from note to note.
   private titleCleanup: (() => void) | null = null;
+  // What the user made of a new note's title, in case a rename overwrites it.
+  private typed: null | TypedTitle = null;
   // New notes the user has typed or clicked in. A rename opens them again.
   private readonly userOwned = new WeakSet<TFile>();
 
@@ -483,7 +494,8 @@ export class Plugin extends PluginBase {
     this.retryCursor(file, position, maxRetries);
   }
 
-  // Stops placing the cursor in a new note once the user touches anything.
+  // Stops placing the cursor in a new note once the user types or clicks, and
+  // remembers what they type into its title.
   public watchForUserInput(file: TFile): void {
     this.inputCleanup?.();
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
@@ -491,25 +503,55 @@ export class Plugin extends PluginBase {
     // In a pop-out window this is not the main window's document.
     // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Fallback before the view exists.
     const doc = titleEl?.ownerDocument ?? window.document;
+    const oldName = file.basename;
     const takeOver = (inputEvent: Event): void => {
-      if (MODIFIER_KEYS.has((inputEvent as KeyboardEvent).key)) {
+      const { ctrlKey, key, metaKey } = inputEvent as Partial<KeyboardEvent>;
+      if (key !== undefined && MODIFIER_KEYS.has(key)) {
         return;
       }
-      // A key that types must not land in front of a freshly renamed title.
-      if (titleEl && inputEvent.target === titleEl && (inputEvent as Partial<KeyboardEvent>).key?.length === 1) {
-        this.moveCaretFromStartToEnd(titleEl);
-      }
+      const isFirst = !this.userOwned.has(file);
       this.userOwned.add(file);
       this.retryGeneration += 1;
-      this.stopWatchingNewFile();
+      this.highlightedFile = null;
+
+      // A click says where the user wants to be.
+      if (inputEvent.type === 'pointerdown') {
+        this.stopWatchingNewFile();
+        return;
+      }
+
+      if (titleEl && key?.length === 1 && !ctrlKey && !metaKey) {
+        if (inputEvent.target === titleEl) {
+          // A key that types must not land in front of a freshly renamed title.
+          this.moveCaretFromStartToEnd(titleEl);
+        } else if (isFirst && defaultPosition(this.cursorSettings, file.path, true) === 'title-highlighted') {
+          // Typed before the title was ready for it.
+          titleEl.focus();
+          doc.getSelection()?.selectAllChildren(titleEl);
+          const separator = this.cursorSettings.titleSeparator;
+          if (key === separator[0]) {
+            // As once highlighted: the separator follows the name.
+            inputEvent.preventDefault();
+            doc.getSelection()?.collapseToEnd();
+            (doc as TextCommandDocument).execCommand('insertText', false, separator);
+          }
+        }
+      }
+    };
+    const remember = (inputEvent: Event): void => {
+      if (titleEl && inputEvent.target === titleEl) {
+        this.typed = { file, oldName, text: titleEl.textContent };
+      }
     };
     for (const type of USER_INPUT_EVENTS) {
       doc.addEventListener(type, takeOver, { capture: true });
     }
+    doc.addEventListener('input', remember, { capture: true });
     this.inputCleanup = (): void => {
       for (const type of USER_INPUT_EVENTS) {
         doc.removeEventListener(type, takeOver, { capture: true });
       }
+      doc.removeEventListener('input', remember, { capture: true });
     };
   }
 
@@ -545,7 +587,17 @@ export class Plugin extends PluginBase {
   private handleRename(file: TAbstractFile): void {
     const current = this.app.workspace.activeEditor?.file;
     if (current && file === current && this.userOwned.has(current) && this.isNewlyCreated(current)) {
-      this.keepTypingAtTitleEnd(current);
+      const typed = this.typed;
+      this.typed = null;
+      if (typed?.file !== current) {
+        this.keepTypingAtTitleEnd(current);
+        return;
+      }
+      // A name that already holds the typed text is the user's own rename.
+      const added = (typed.text.startsWith(typed.oldName) ? typed.text.slice(typed.oldName.length) : typed.text).trim();
+      if (added === '' ? typed.text !== typed.oldName : !current.basename.includes(added)) {
+        this.restoreTypedTitle(typed, TITLE_POLLS);
+      }
       return;
     }
 
@@ -566,9 +618,8 @@ export class Plugin extends PluginBase {
   // The user was already typing when a template renamed the note.
   private keepTypingAtTitleEnd(file: TFile): void {
     window.setTimeout(() => {
-      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-      const titleEl = view?.containerEl.querySelector<HTMLElement>('.inline-title');
-      if (!this.isStopped && titleEl && this.app.workspace.activeEditor?.file === file) {
+      const titleEl = this.titleOf(file);
+      if (titleEl) {
         this.moveCaretFromStartToEnd(titleEl);
       }
     }, RETRY_DELAY_MS);
@@ -583,9 +634,46 @@ export class Plugin extends PluginBase {
     }
   }
 
+  // Puts what was typed onto the new name, once Obsidian has drawn it.
+  private restoreTypedTitle(typed: TypedTitle, pollsLeft: number): void {
+    window.setTimeout(() => {
+      const titleEl = this.titleOf(typed.file);
+      if (!titleEl) {
+        return;
+      }
+      const newName = typed.file.basename;
+      if (titleEl.textContent !== newName) {
+        if (pollsLeft > 0) {
+          this.restoreTypedTitle(typed, pollsLeft - 1);
+        }
+        return;
+      }
+
+      const doc = titleEl.ownerDocument;
+      const previousFocus = doc.activeElement as HTMLElement | null;
+      titleEl.focus();
+      doc.getSelection()?.selectAllChildren(titleEl);
+      const title = typed.text.startsWith(typed.oldName) ? newName + typed.text.slice(typed.oldName.length) : typed.text;
+      (doc as TextCommandDocument).execCommand('insertText', false, title);
+      // The user may already have moved on to the body.
+      if (previousFocus !== titleEl) {
+        previousFocus?.focus();
+      }
+    }, TITLE_POLL_MS);
+  }
+
   private stopWatchingNewFile(): void {
     this.inputCleanup?.();
     this.inputCleanup = null;
     this.highlightedFile = null;
+    this.typed = null;
+  }
+
+  private titleOf(file: TFile): HTMLElement | null {
+    if (this.isStopped || this.app.workspace.activeEditor?.file !== file) {
+      return null;
+    }
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    return view?.containerEl.querySelector<HTMLElement>('.inline-title') ?? null;
   }
 }

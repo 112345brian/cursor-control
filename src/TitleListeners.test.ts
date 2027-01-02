@@ -13,6 +13,9 @@ import { PluginSettings } from './PluginSettings.ts';
 
 const BODY = { ch: 0, line: 0 };
 
+// Plugins listen on the document, so each test must unload its own.
+const loaded: (() => void)[] = [];
+
 interface Harness {
   open: (path: string, ageMs?: number) => void;
   plugin: any;
@@ -60,11 +63,16 @@ async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
     registerEvent: vi.fn()
   });
   await plugin.onloadImpl();
+  loaded.push(() => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+  });
   Object.defineProperty(plugin, 'cursorSettings', { value: settings });
 
   return {
     open: (path, ageMs = 0) => {
-      view.file = { path, stat: { ctime: Date.now() - ageMs } };
+      view.file = { basename: path.replace(/\.md$/, ''), path, stat: { ctime: Date.now() - ageMs } };
       plugin.handleFileOpen(view.file);
     },
     plugin,
@@ -74,6 +82,7 @@ async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
     rename: (newName) => {
       // Obsidian mutates the same TFile, then redraws the title.
       view.file.path = `${newName}.md`;
+      view.file.basename = newName;
       titleEl.textContent = newName;
       titleEl.ownerDocument.getSelection()?.removeAllRanges();
       onRename?.(view.file);
@@ -107,6 +116,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const unload of loaded.splice(0)) {
+    unload();
+  }
   vi.useRealTimers();
   document.body.innerHTML = '';
 });
@@ -358,5 +370,69 @@ describe('typing in a new note before its title is highlighted', () => {
     const [titleEl] = await createRenamed();
     titleEl.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
     expect(caret(titleEl)).toBe(0);
+  });
+});
+
+describe('a name typed before a template renames the note', () => {
+  const NEW_NAME = '270101_211004';
+
+  async function typeThenRename(typed: string): Promise<[HTMLElement, ReturnType<typeof vi.fn>]> {
+    const titleEl = makeTitle();
+    const { open, rename } = await createPlugin(titleEl);
+    const insert = vi.fn((_command: string, _ui: boolean, value: string) => {
+      titleEl.textContent = value;
+      return true;
+    });
+    document.execCommand = insert;
+    open('Untitled.md');
+    titleEl.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: typed.slice(-1) }));
+    titleEl.textContent = typed;
+    titleEl.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    rename(NEW_NAME);
+    vi.advanceTimersByTime(500);
+    return [titleEl, insert];
+  }
+
+  it('keeps what was typed after the old name', async () => {
+    const [titleEl] = await typeThenRename('Untitled ab');
+    expect(titleEl.textContent).toBe(`${NEW_NAME} ab`);
+  });
+
+  it('keeps a name that replaced the old one', async () => {
+    const [titleEl] = await typeThenRename('Meeting');
+    expect(titleEl.textContent).toBe('Meeting');
+  });
+
+  it('leaves the user\'s own rename alone', async () => {
+    const [, insert] = await typeThenRename(NEW_NAME);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('sends a key pressed before the title has focus into the title', async () => {
+    const titleEl = makeTitle();
+    const { open, plugin } = await createPlugin(titleEl);
+    plugin.templaterWillProcess = () => true;
+    open('Untitled.md');
+    titleEl.blur();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'M' }));
+    expect(document.activeElement).toBe(titleEl);
+    expect(document.getSelection()?.toString()).toBe('Untitled');
+  });
+});
+
+describe('the separator pressed before the title is ready', () => {
+  it('is added after the name, not typed over it', async () => {
+    const titleEl = makeTitle();
+    const { open, plugin } = await createPlugin(titleEl);
+    plugin.templaterWillProcess = () => true;
+    const insert = vi.fn();
+    document.execCommand = insert;
+    open('Untitled.md');
+    titleEl.blur();
+    const key = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: ' ' });
+    document.body.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(true);
+    expect(insert).toHaveBeenCalledWith('insertText', false, ' - ');
+    expect(document.getSelection()?.isCollapsed).toBe(true);
   });
 });
