@@ -16,6 +16,8 @@ const BODY = { ch: 0, line: 0 };
 interface Harness {
   open: (path: string, ageMs?: number) => void;
   plugin: any;
+  /** Obsidian firing `file-open` again for the note already open. */
+  reopen: () => void;
   rename: (newName: string) => void;
   setEphemeralState: ReturnType<typeof vi.fn>;
   setCursor: ReturnType<typeof vi.fn>;
@@ -66,6 +68,9 @@ async function createPlugin(titleEl: HTMLElement): Promise<Harness> {
       plugin.handleFileOpen(view.file);
     },
     plugin,
+    reopen: () => {
+      plugin.handleFileOpen(view.file);
+    },
     rename: (newName) => {
       // Obsidian mutates the same TFile, then redraws the title.
       view.file.path = `${newName}.md`;
@@ -255,5 +260,53 @@ describe('renaming a new note', () => {
     rename('261228_153437');
     vi.advanceTimersByTime(3000);
     expect(setEphemeralState).not.toHaveBeenCalled();
+  });
+});
+
+describe('user input on a new note that a template renames', () => {
+  /** Creation as traced live: open, defer, rename, open again, defer again. */
+  async function createRenamed(msBeforeEnter: number): Promise<Harness> {
+    const titleEl = makeTitle();
+    const harness = await createPlugin(titleEl);
+    harness.plugin.templaterWillProcess = () => true;
+    const steps: [number, () => void][] = [
+      [0, () => harness.open('Untitled.md')],
+      [500, () => {
+        harness.rename('270101_211004');
+        harness.reopen();
+      }]
+    ];
+    let now = 0;
+    for (const [at, step] of steps.filter(([at]) => at <= msBeforeEnter)) {
+      vi.advanceTimersByTime(at - now);
+      now = at;
+      step();
+    }
+    vi.advanceTimersByTime(msBeforeEnter - now);
+    pressEnter(titleEl);
+    titleEl.blur();
+    harness.setEphemeralState.mockClear();
+    for (const [at, step] of steps.filter(([at]) => at > msBeforeEnter)) {
+      vi.advanceTimersByTime(at - msBeforeEnter);
+      step();
+    }
+    vi.advanceTimersByTime(5000);
+    return harness;
+  }
+
+  it.each([100, 400, 600, 900, 1200, 1600])('is not overridden after Enter at %i ms', async (ms) => {
+    const { setEphemeralState } = await createRenamed(ms);
+    expect(setEphemeralState).not.toHaveBeenCalled();
+  });
+
+  it('ignores a lone modifier key', async () => {
+    const titleEl = makeTitle();
+    const { open, rename, setEphemeralState } = await createPlugin(titleEl);
+    open('Untitled.md');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Meta' }));
+    setEphemeralState.mockClear();
+    rename('261228_153437');
+    vi.advanceTimersByTime(3000);
+    expect(setEphemeralState).toHaveBeenCalled();
   });
 });

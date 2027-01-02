@@ -36,8 +36,11 @@ const RETRY_DELAY_MS = 100;
 const FRONTMATTER_MIN_LINES = 2;
 // Since 2.2x `Templater` keeps its on-creation switch per device, not in data.json.
 const TEMPLATER_LOCAL_SETTINGS_KEY = 'templater-local-settings';
-// Any of these means the user has taken over, so a later rename is theirs.
+// Any of these means the user has taken over, so focus is theirs from then on.
 const USER_INPUT_EVENTS = ['beforeinput', 'keydown', 'pointerdown'] as const;
+
+// Pressed on their own, these are usually the start of an app switch.
+const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Alt', 'Control', 'Meta', 'Shift']);
 
 const VALID_FRONTMATTER_VALUES: ReadonlySet<CursorPositionOrNone> = new Set([
   'body',
@@ -81,25 +84,24 @@ export class Plugin extends PluginBase {
     return this.settingsComponent.settings;
   }
 
-  // Removes the listener that stops the retry chain when the user types in the title.
-  private abortCleanup: (() => void) | null = null;
   private highlightedFile: null | TFile = null;
   private inputCleanup: (() => void) | null = null;
   private isStopped = false;
-  private readonly retryAborted = new Set<string>();
+  // Only the newest retry chain runs: bumping this ends the ones before it.
+  private retryGeneration = 0;
   // eslint-disable-next-line no-restricted-syntax -- Set in onloadImpl, before anything can read it.
   private settingsComponent!: PluginSettingsComponent;
 
   // Removes the separator/body-key listeners from the title element, which
   // Obsidian reuses from note to note.
   private titleCleanup: (() => void) | null = null;
+  // New notes the user has typed or clicked in. A rename opens them again.
+  private readonly userOwned = new WeakSet<TFile>();
 
   public clearTitleListeners(): void {
-    this.abortCleanup?.();
-    this.abortCleanup = null;
     this.titleCleanup?.();
     this.titleCleanup = null;
-    this.forgetHighlightedFile();
+    this.stopWatchingNewFile();
   }
 
   public getBodyStart(editorInfo: MarkdownFileInfo): EditorPosition {
@@ -139,6 +141,14 @@ export class Plugin extends PluginBase {
     }
 
     const isNew = this.isNewlyCreated(file);
+    if (isNew) {
+      if (this.userOwned.has(file)) {
+        return;
+      }
+      // Before any deferral: a key pressed while waiting counts too.
+      this.watchForUserInput(file);
+    }
+
     const activeEditor = this.app.workspace.activeEditor;
     this.log('file-open', { activeEditor: activeEditor?.file?.path ?? null, ctime: file.stat.ctime, isNew, now: Date.now(), path: file.path });
 
@@ -149,7 +159,7 @@ export class Plugin extends PluginBase {
       this.log('deferring for Templater');
       window.setTimeout(() => {
         const editor = this.app.workspace.activeEditor;
-        if (this.isStopped || !editor?.editor || editor.file?.path !== file.path) {
+        if (this.isStopped || this.userOwned.has(file) || !editor?.editor || editor.file?.path !== file.path) {
           return;
         }
         const view = editor instanceof MarkdownView ? editor : null;
@@ -250,21 +260,20 @@ export class Plugin extends PluginBase {
     return defaultPosition(this.cursorSettings, file.path, false);
   }
 
-  public retryCursor(file: TFile, position: CursorPosition, retriesLeft: number): void {
-    if (retriesLeft <= 0 || this.retryAborted.has(file.path)) {
-      this.retryAborted.delete(file.path);
+  public retryCursor(file: TFile, position: CursorPosition, retriesLeft: number, generation = this.retryGeneration): void {
+    if (retriesLeft <= 0) {
       return;
     }
 
     window.setTimeout(() => {
-      if (this.isStopped) {
+      if (this.isStopped || generation !== this.retryGeneration) {
         return;
       }
       const fresh = this.app.workspace.activeEditor;
 
       // Editor not ready yet — keep watching rather than giving up.
       if (!fresh) {
-        this.retryCursor(file, position, retriesLeft - 1);
+        this.retryCursor(file, position, retriesLeft - 1, generation);
         return;
       }
 
@@ -297,7 +306,7 @@ export class Plugin extends PluginBase {
 
       // Always keep watching for the full window — Obsidian can steal focus multiple
       // Times during init, and stopping early when it looks correct loses to a later steal.
-      this.retryCursor(file, position, retriesLeft - 1);
+      this.retryCursor(file, position, retriesLeft - 1, generation);
     }, RETRY_DELAY_MS);
   }
 
@@ -454,15 +463,14 @@ export class Plugin extends PluginBase {
   // Apply immediately, then watch for the full init window and reapply whenever
   // Obsidian steals focus back to the inline title.
   public watchAndRedirect(file: TFile, position: CursorPosition): void {
-    // A note deleted and recreated at the same path must not inherit the abort.
-    this.retryAborted.delete(file.path);
+    this.retryGeneration += 1;
     if (position === 'title') {
       // Obsidian's default for new notes is already cursor-at-title-end.
       return;
     }
 
     if (position === 'title-highlighted') {
-      this.watchForUserInput(file);
+      this.highlightedFile = file;
     }
 
     const editor = this.app.workspace.activeEditor;
@@ -471,46 +479,32 @@ export class Plugin extends PluginBase {
       this.setCursorPosition(editor, position);
     }
 
-    if (position === 'title-highlighted') {
-      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-      const titleEl = view?.containerEl.querySelector<HTMLElement>('.inline-title');
-      if (titleEl) {
-        const abort = (): void => {
-          this.retryAborted.add(file.path);
-        };
-        this.abortCleanup?.();
-        titleEl.addEventListener('keydown', abort, { once: true });
-        this.abortCleanup = (): void => {
-          titleEl.removeEventListener('keydown', abort);
-        };
-      }
-    }
-
     const maxRetries = Platform.isMobileApp ? MAX_RETRIES_MOBILE : MAX_RETRIES_DESKTOP;
     this.retryCursor(file, position, maxRetries);
   }
 
-  // Remembers the highlighted note until the user touches anything, so a rename
-  // made by a template can be told apart from one the user typed.
+  // Stops placing the cursor in a new note once the user touches anything.
   public watchForUserInput(file: TFile): void {
-    this.forgetHighlightedFile();
+    this.inputCleanup?.();
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     const titleEl = view?.containerEl.querySelector<HTMLElement>('.inline-title');
-    if (!titleEl) {
-      return;
-    }
-
-    const doc = titleEl.ownerDocument;
-    const forget = (): void => {
-      this.forgetHighlightedFile();
+    // In a pop-out window this is not the main window's document.
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Fallback before the view exists.
+    const doc = titleEl?.ownerDocument ?? window.document;
+    const takeOver = (inputEvent: Event): void => {
+      if (MODIFIER_KEYS.has((inputEvent as KeyboardEvent).key)) {
+        return;
+      }
+      this.userOwned.add(file);
+      this.retryGeneration += 1;
+      this.stopWatchingNewFile();
     };
     for (const type of USER_INPUT_EVENTS) {
-      doc.addEventListener(type, forget, { capture: true });
+      doc.addEventListener(type, takeOver, { capture: true });
     }
-    this.highlightedFile = file;
     this.inputCleanup = (): void => {
       for (const type of USER_INPUT_EVENTS) {
-        doc.removeEventListener(type, forget, { capture: true });
+        doc.removeEventListener(type, takeOver, { capture: true });
       }
     };
   }
@@ -543,12 +537,6 @@ export class Plugin extends PluginBase {
     );
   }
 
-  private forgetHighlightedFile(): void {
-    this.inputCleanup?.();
-    this.inputCleanup = null;
-    this.highlightedFile = null;
-  }
-
   // A template that renames a new note redraws its title and drops the highlight.
   private handleRename(file: TAbstractFile): void {
     const highlighted = this.highlightedFile;
@@ -563,5 +551,11 @@ export class Plugin extends PluginBase {
       }
       this.watchAndRedirect(highlighted, 'title-highlighted');
     }, RETRY_DELAY_MS);
+  }
+
+  private stopWatchingNewFile(): void {
+    this.inputCleanup?.();
+    this.inputCleanup = null;
+    this.highlightedFile = null;
   }
 }

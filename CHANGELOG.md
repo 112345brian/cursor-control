@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- Fix: pressing Enter, typing or clicking in a new note right after it opens is no longer undone by the title being focused again.
+
 ## 1.2.0
 
 - Folder rules: give a folder and its subfolders their own cursor position for new and opened notes.

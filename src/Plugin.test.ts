@@ -84,7 +84,7 @@ function makePlugin(
       _activeEditorRef: activeEditor
     } as unknown as App,
     clearTitleListeners: Plugin.prototype.clearTitleListeners,
-    forgetHighlightedFile: (Plugin.prototype as any).forgetHighlightedFile,
+    stopWatchingNewFile: (Plugin.prototype as any).stopWatchingNewFile,
     handleFileOpen: Plugin.prototype.handleFileOpen,
     log: Plugin.prototype.log,
     watchAndRedirect: Plugin.prototype.watchAndRedirect,
@@ -92,7 +92,8 @@ function makePlugin(
     retryCursor: Plugin.prototype.retryCursor,
     getFrontmatterOverride: Plugin.prototype.getFrontmatterOverride,
     readFrontmatterKey: Plugin.prototype.readFrontmatterKey,
-    retryAborted: new Set<string>(),
+    retryGeneration: 0,
+    userOwned: new WeakSet<TFile>(),
     resolvePositionForNew: Plugin.prototype.resolvePositionForNew,
     resolvePositionForOpen: Plugin.prototype.resolvePositionForOpen,
     getBodyStart: Plugin.prototype.getBodyStart,
