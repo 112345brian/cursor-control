@@ -310,3 +310,53 @@ describe('user input on a new note that a template renames', () => {
     expect(setEphemeralState).toHaveBeenCalled();
   });
 });
+
+describe('typing in a new note before its title is highlighted', () => {
+  // Obsidian leaves the caret at the start of a title it has just redrawn.
+  function caretAtStart(titleEl: HTMLElement): void {
+    titleEl.focus();
+    document.getSelection()?.collapse(titleEl.firstChild, 0);
+  }
+
+  /** Characters before the caret, whichever node the selection is anchored in. */
+  function caret(titleEl: HTMLElement): number {
+    const range = document.createRange();
+    const selection = document.getSelection();
+    range.setStart(titleEl, 0);
+    range.setEnd(selection?.anchorNode ?? titleEl, selection?.anchorOffset ?? 0);
+    return range.toString().length;
+  }
+
+  async function createRenamed(keyBeforeRename?: string): Promise<[HTMLElement, Harness]> {
+    const titleEl = makeTitle();
+    const harness = await createPlugin(titleEl);
+    harness.plugin.templaterWillProcess = () => true;
+    harness.open('Untitled.md');
+    if (keyBeforeRename) {
+      titleEl.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: keyBeforeRename }));
+    }
+    harness.rename('270101_211004');
+    titleEl.textContent = '270101_211004';
+    harness.reopen();
+    caretAtStart(titleEl);
+    return [titleEl, harness];
+  }
+
+  it('puts a Space after the new name, not before it', async () => {
+    const [titleEl] = await createRenamed();
+    titleEl.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: ' ' }));
+    expect(caret(titleEl)).toBe('270101_211004'.length);
+  });
+
+  it('moves the caret to the end when typing began before the rename', async () => {
+    const [titleEl] = await createRenamed(' ');
+    vi.advanceTimersByTime(200);
+    expect(caret(titleEl)).toBe('270101_211004'.length);
+  });
+
+  it('leaves the caret alone for a key that does not type', async () => {
+    const [titleEl] = await createRenamed();
+    titleEl.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
+    expect(caret(titleEl)).toBe(0);
+  });
+});

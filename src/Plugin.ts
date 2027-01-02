@@ -495,6 +495,10 @@ export class Plugin extends PluginBase {
       if (MODIFIER_KEYS.has((inputEvent as KeyboardEvent).key)) {
         return;
       }
+      // A key that types must not land in front of a freshly renamed title.
+      if (titleEl && inputEvent.target === titleEl && (inputEvent as Partial<KeyboardEvent>).key?.length === 1) {
+        this.moveCaretFromStartToEnd(titleEl);
+      }
       this.userOwned.add(file);
       this.retryGeneration += 1;
       this.stopWatchingNewFile();
@@ -539,6 +543,12 @@ export class Plugin extends PluginBase {
 
   // A template that renames a new note redraws its title and drops the highlight.
   private handleRename(file: TAbstractFile): void {
+    const current = this.app.workspace.activeEditor?.file;
+    if (current && file === current && this.userOwned.has(current) && this.isNewlyCreated(current)) {
+      this.keepTypingAtTitleEnd(current);
+      return;
+    }
+
     const highlighted = this.highlightedFile;
     if (file !== highlighted || !this.isNewlyCreated(highlighted) || this.isExcluded(highlighted)) {
       return;
@@ -551,6 +561,26 @@ export class Plugin extends PluginBase {
       }
       this.watchAndRedirect(highlighted, 'title-highlighted');
     }, RETRY_DELAY_MS);
+  }
+
+  // The user was already typing when a template renamed the note.
+  private keepTypingAtTitleEnd(file: TFile): void {
+    window.setTimeout(() => {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      const titleEl = view?.containerEl.querySelector<HTMLElement>('.inline-title');
+      if (!this.isStopped && titleEl && this.app.workspace.activeEditor?.file === file) {
+        this.moveCaretFromStartToEnd(titleEl);
+      }
+    }, RETRY_DELAY_MS);
+  }
+
+  private moveCaretFromStartToEnd(titleEl: HTMLElement): void {
+    const doc = titleEl.ownerDocument;
+    const selection = doc.getSelection();
+    if (doc.activeElement === titleEl && selection?.isCollapsed && selection.anchorOffset === 0) {
+      selection.selectAllChildren(titleEl);
+      selection.collapseToEnd();
+    }
   }
 
   private stopWatchingNewFile(): void {
